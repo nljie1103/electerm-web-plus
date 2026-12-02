@@ -156,6 +156,13 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     next()
   }
 
+  // Management routes must never inherit the anonymous-mode bypass.
+  function requireManagementSession (req, res, next) {
+    res.set('Cache-Control', 'no-store')
+    if (!enabled) return res.sendStatus(403)
+    return requireSession(req, res, next)
+  }
+
   function verifyClient ({ req }, done) {
     if (!validOrigin(req) || !matchesSessionOrigin(req)) return done(false, 403)
     done(!enabled || !!lookup(req), 401)
@@ -170,5 +177,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
-  return { login, captcha, logout, requireSession, verifyClient, trackSocket }
+  return { login, captcha, logout, requireSession, requireManagementSession, verifyClient, trackSocket }
 }

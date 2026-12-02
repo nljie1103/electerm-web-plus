@@ -89,3 +89,11 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   rejects corrupt stores. Host-only PLUS_SECURITY_RECOVERY=1 bypasses the overlay
   for emergency recovery using the environment configuration. No settings API
   or UI yet. Restart is required; back up the database and key together.
+
+- Added opt-in read-only GET /api/plus/security-settings with mandatory
+  authenticated single-user session, no-store, redacted persisted settings,
+  running/saved revision and restart indicator. Disabled in recovery mode.
+  No write endpoint until step-up authentication and safe configuration
+  validation are implemented. Fixed settings newline validation and redacted
+  Tencent SecretId. Focused regression: 41 passed, zero failed; lint passed.
+  Full build and full suite not rerun this round.

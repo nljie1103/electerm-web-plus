@@ -1,4 +1,5 @@
 import express from 'express'
+import { mountSecuritySettings } from '../../../plus/security/routes.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
@@ -24,7 +25,7 @@ export async function createApp () {
     log.info(`[TLS] loaded ${loadedCount} system CA certificate(s) into main process`)
   }
 
-  loadSecuritySettings(process.env)
+  const runningRevision = loadSecuritySettings(process.env)
   const auth = createBrowserAuth(process.env, basePath)
   const app = express()
   // optional BASE_PATH sub-path, see ./base-path.js
@@ -54,6 +55,7 @@ export async function createApp () {
   )
   app.set('x-powered-by', false)
 
+  mountSecuritySettings(app, auth, process.env, runningRevision)
   httpRoutes(app, auth)
   wsRoutes(app, auth)
   // Widget stylesheets are applied in the renderer, so a widget's css has to
