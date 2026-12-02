@@ -97,3 +97,11 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   validation are implemented. Fixed settings newline validation and redacted
   Tencent SecretId. Focused regression: 41 passed, zero failed; lint passed.
   Full build and full suite not rerun this round.
+
+- Corrected the double-escaped newline regex (previous fix was incomplete).
+  Store now supports synchronous effective-configuration validation inside
+  the revision-checked transaction, before encryption and commit. Tests
+  demonstrate actual CR/LF/NUL rejection, ordinary letters/backslashes,
+  merged settings validation and rollback without revision changes.
+  Focused regression 43/43 passed, Standard lint passed. This hook is not
+  yet connected to a write API; management remains read-only pending step-up.

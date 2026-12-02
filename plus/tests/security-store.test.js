@@ -48,3 +48,30 @@ test('missing, altered or insecure keys fail closed', t => {
   unlinkSync(key)
   assert.throws(() => openSecurityStore(dir), /Missing/)
 })
+
+test('normal letters and backslashes are accepted but actual control characters are rejected', t => {
+  const store = openSecurityStore(directory(t))
+  t.after(() => store.close())
+  const value = 'normal\\route'
+  assert.equal(store.save(0, { SMTP_PASS: value }), 1)
+  for (const bad of ['a\nb', 'a\rb', 'a\0b']) {
+    assert.throws(() => store.save(1, { SMTP_PASS: bad }), /Invalid/)
+  }
+  assert.deepEqual(store.read(), { revision: 1, value: { SMTP_PASS: value } })
+})
+
+test('effective validation sees merged settings and rolls back rejected transactions', t => {
+  const store = openSecurityStore(directory(t), {
+    validateEffective: next => {
+      if (next.ENABLE_TOTP === '1' && !next.TOTP_SECRET) throw new Error('Missing TOTP secret')
+    }
+  })
+  t.after(() => store.close())
+  store.save(0, { CAPTCHA_TYPE: 'image' })
+  assert.throws(() => store.save(1, { ENABLE_TOTP: '1' }), /Missing/)
+  assert.deepEqual(store.read(), { revision: 1, value: { CAPTCHA_TYPE: 'image' } })
+  assert.equal(store.save(1, { TOTP_SECRET: 'fixture' }), 2)
+  assert.equal(store.save(2, { ENABLE_TOTP: '1' }), 3)
+  assert.throws(() => store.save(3, { TOTP_SECRET: '' }), /Missing/)
+  assert.equal(store.read().revision, 3)
+})

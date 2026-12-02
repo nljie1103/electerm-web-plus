@@ -32,7 +32,7 @@ function privatePath (path, directory = false) {
   }
 }
 
-export function openSecurityStore (directory) {
+export function openSecurityStore (directory, { validateEffective } = {}) {
   const dir = resolve(directory)
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 })
   privatePath(dir, true)
@@ -99,6 +99,8 @@ export function openSecurityStore (directory) {
         const { revision, value } = read()
         if (revision !== expectedRevision) throw new Error('Settings revision conflict')
         const next = { ...value, ...patch }
+        validate(next)
+        if (validateEffective) validateEffective(Object.freeze(next))
         put.run(revision + 1, encrypt(next))
         db.exec('COMMIT')
         return revision + 1
