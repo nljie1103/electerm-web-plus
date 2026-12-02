@@ -1,4 +1,5 @@
 import express from 'express'
+import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
 import { wsRoutes } from '../routes/ws.js'
@@ -23,6 +24,7 @@ export async function createApp () {
     log.info(`[TLS] loaded ${loadedCount} system CA certificate(s) into main process`)
   }
 
+  loadSecuritySettings(process.env)
   const auth = createBrowserAuth(process.env, basePath)
   const app = express()
   // optional BASE_PATH sub-path, see ./base-path.js

@@ -83,3 +83,9 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   test timed out; isolated retest also timed out. Investigate independently.
   leonjay1103/1: upstream Tianai source 8b3dcaf checked out; Java 21 and Docker
   available. Test machines receive source-only patches, no GitHub credentials.
+
+- Startup now loads opt-in PLUS_SECURITY_DIR settings before browser authentication
+  initialization, validates effective MFA configuration before applying it, and
+  rejects corrupt stores. Host-only PLUS_SECURITY_RECOVERY=1 bypasses the overlay
+  for emergency recovery using the environment configuration. No settings API
+  or UI yet. Restart is required; back up the database and key together.
