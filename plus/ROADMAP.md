@@ -55,3 +55,9 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 
 - Casbin 5.51.1 exact-resource role/user policy adapter implemented and tested;
   no runtime integration or multi-user switch yet.
+
+- Added separate SQLite settings store with AES-256-GCM, private key/database
+  paths, transactional revision checks and redacted public settings. This is a
+  storage foundation only: no HTTP route, startup overlay or UI wired yet.
+  Keep the key and database together in protected backups; encryption does not
+  protect against compromise of the service account that can read both.
