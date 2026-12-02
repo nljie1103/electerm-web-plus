@@ -52,3 +52,6 @@ Record actual changes/tests/blockers in subsequent commits or this file.
 
 CI workflow templates are in plus/ci; GitHub credential lacks workflow scope.
 Move them into .github/workflows with authorized credentials before claiming CI runs.
+
+- Casbin 5.51.1 exact-resource role/user policy adapter implemented and tested;
+  no runtime integration or multi-user switch yet.
