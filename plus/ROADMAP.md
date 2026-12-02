@@ -61,3 +61,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   storage foundation only: no HTTP route, startup overlay or UI wired yet.
   Keep the key and database together in protected backups; encryption does not
   protect against compromise of the service account that can read both.
+
+- Added Tencent official Node.js CAPTCHA SDK 4.1.347 adapter and GeeTest v4
+  HTTPS server validation adapter. Unit tests cover correct request shape,
+  strict success codes, outage rejection, fallback tickets and public config
+  without secrets. SDK initialization is tested locally; no real provider
+  keys or external verification requests used. Not wired to login, no browser
+  SDK integration yet; caller must enforce single-use challenges and rate
+  limits, and use trusted server-derived IP for Tencent.
+  Official docs: https://cloud.tencent.com/document/product/1110/36926
+  and https://docs.geetest.com/gt4/deploy/server/

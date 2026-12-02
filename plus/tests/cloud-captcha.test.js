@@ -1,0 +1,61 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createGeeTest, createTencent } from '../captcha/cloud.js'
+
+const geeConfig = { GEETEST_ID: 'demo-id', GEETEST_KEY: 'fake-test-key' }
+const proof = { lot_number: 'lot', captcha_output: 'output', pass_token: 'token', gen_time: '123456' }
+test('GeeTest uses fixed HTTPS endpoint and server-only signing', async () => {
+  const adapter = createGeeTest(geeConfig, async (url, options) => {
+    assert.equal(url.origin, 'https://gcaptcha4.geetest.com')
+    assert.equal(url.searchParams.get('captcha_id'), 'demo-id')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.redirect, 'error')
+    assert.match(options.body.get('sign_token'), /^[a-f0-9]{64}$/)
+    assert.equal(options.body.has('captcha_key'), false)
+    return { ok: true, json: async () => ({ status: 'success', result: 'success' }) }
+  })
+  assert.deepEqual(adapter.publicConfig, { provider: 'geetest', captchaId: 'demo-id' })
+  assert.equal(await adapter.verify(proof), true)
+  assert.equal(await adapter.verify({ ...proof, gen_time: 'bad' }), false)
+})
+test('GeeTest network errors, malformed response and failed result reject', async () => {
+  for (const request of [
+    async () => { throw new Error('timeout') },
+    async () => ({ ok: false }),
+    async () => ({ ok: true, json: async () => ({ result: 'success' }) }),
+    async () => ({ ok: true, json: async () => ({ status: 'success', result: 'fail' }) })
+  ]) assert.equal(await createGeeTest(geeConfig, request).verify(proof), false)
+})
+const tc = { TENCENT_APP_ID: '123', TENCENT_APP_SECRET: 'test-app', TENCENT_SECRET_ID: 'test-id', TENCENT_SECRET_KEY: 'test-key' }
+test('Tencent adapter calls documented official SDK method and rejects fallback tickets', async () => {
+  let calls = 0
+  const adapter = await createTencent(tc, {
+    DescribeCaptchaResult: async args => {
+      calls++
+      assert.equal(args.CaptchaType, 9)
+      assert.equal(args.CaptchaAppId, 123)
+      assert.equal(args.UserIp, '192.0.2.1')
+      return { CaptchaCode: 1, EvilLevel: 0 }
+    }
+  })
+  assert.deepEqual(adapter.publicConfig, { provider: 'tencent', captchaAppId: '123' })
+  assert.equal(await adapter.verify({ ticket: 'demo-ticket', randstr: 'abc' }, '192.0.2.1'), true)
+  assert.equal(await adapter.verify({ ticket: 'trerror-demo', randstr: 'abc' }, '192.0.2.1'), false)
+  assert.equal(await adapter.verify({ ticket: 'demo-ticket', randstr: 'abc' }, 'invalid'), false)
+  assert.equal(calls, 1)
+})
+test('Tencent denies API errors, failure codes and risky responses', async () => {
+  for (const handler of [
+    async () => { throw new Error('network') },
+    async () => ({ CaptchaCode: 21 }),
+    async () => ({ CaptchaCode: 1, EvilLevel: 100 }),
+    async () => ({ CaptchaCode: '1' })
+  ]) {
+    const adapter = await createTencent(tc, { DescribeCaptchaResult: handler })
+    assert.equal(await adapter.verify({ ticket: 'demo-ticket', randstr: 'abc' }, '192.0.2.1'), false)
+  }
+})
+test('actual Tencent SDK can initialize without network access', async () => {
+  const adapter = await createTencent(tc)
+  assert.equal(adapter.publicConfig.captchaAppId, '123')
+})
