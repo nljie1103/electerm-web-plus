@@ -16,6 +16,7 @@ import {
 import Main from '../electerm-react/components/main/main.jsx'
 import UiTheme from '../electerm-react/components/main/ui-theme'
 import LoginSceneBoundary from './login-scene-boundary.jsx'
+import CloudCaptcha from './cloud-captcha.jsx'
 import { loginLang, loginText, setLoginLang } from './login-i18n'
 import { defaultTheme, defaultThemeLight } from '../electerm-react/common/theme-defaults'
 import './web-login.styl'
@@ -233,12 +234,24 @@ export default auto(function Login ({ store }) {
                   <Button
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || (captchaEnabled && (!captcha || captchaLoading))}
+                    disabled={logining || fetchingUser || (captchaEnabled && (!captcha || captchaLoading || captchaAnswer === ''))}
                     onClick={handleSubmit}
                   />
                 </Space.Compact>
                 {captchaEnabled && (
                   <div className='login-verification'>
+                    {['tencent', 'geetest'].includes(captcha?.type) && (
+                      <CloudCaptcha
+                        key={captcha.id}
+                        challenge={captcha}
+                        lang={lang}
+                        onProof={setCaptchaAnswer}
+                        onError={() => { setCaptchaAnswer(''); setError('captchaUnavailable') }}
+                        verified={captchaAnswer !== ''}
+                        refreshLabel={t.refreshCaptcha}
+                        onRefresh={refreshCaptcha}
+                      />
+                    )}
                     {captcha?.type === 'image' && (
                       <>
                         <img className='login-captcha-image' src={captcha.image} alt={t.captchaLabel} />

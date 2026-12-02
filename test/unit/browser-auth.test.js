@@ -332,3 +332,38 @@ test('CAPTCHA renderer failure is fail-closed', async t => {
   assert.equal((await f.post('/login', { password: '1' })).status, 401)
   assert.equal(await f.status(''), 401)
 })
+
+for (const type of ['tencent', 'geetest']) {
+  test(type + ' login requires verified one-use cloud proof', async t => {
+    let calls = 0
+    const f = await fixture(t, {
+      mfaOptions: {
+        cloudProvider: {
+          publicConfig: { provider: type, captchaId: 'test-public-id' },
+          verify: async proof => { calls++; return proof.valid === true }
+        }
+      }
+    }, { CAPTCHA_TYPE: type })
+    const getChallenge = async () => {
+      const response = await f.post('/login-captcha', {})
+      assert.equal(response.status, 200)
+      return response.json()
+    }
+    const first = await getChallenge()
+    const makeProof = ticket => type === 'tencent' ? { ticket, valid: true } : { lot_number: ticket, valid: true }
+    const body = { password: '1', captchaId: first.id, captchaAnswer: makeProof('one-use') }
+    assert.equal(first.type, type)
+    assert.equal((await f.post('/login', body)).status, 200)
+    const second = await getChallenge()
+    assert.equal((await f.post('/login', { ...body, captchaId: second.id })).status, 401)
+    assert.equal(calls, 1)
+    const third = await getChallenge()
+    const denied = await f.post('/login', {
+      ...body,
+      captchaId: third.id,
+      captchaAnswer: { ...makeProof('denied'), valid: false }
+    })
+    assert.equal(denied.status, 401)
+    assert.equal(denied.headers.get('set-cookie'), null)
+  })
+}

@@ -1,7 +1,8 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto'
 import nodemailer from 'nodemailer'
 import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
+import { createGeeTest, createTencent } from '../../../plus/captcha/cloud.js'
 
 const minute = 60_000
 const maxEntries = 1024
@@ -30,13 +31,25 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail } = {}) {
+export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider } = {}) {
   const type = env.CAPTCHA_TYPE || 'none'
-  if (!['none', 'image', 'slider'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
+  if (!['none', 'image', 'slider', 'tencent', 'geetest'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
   const email = flag(env.ENABLE_EMAIL_2FA)
   const totp = flag(env.ENABLE_TOTP)
   const active = type !== 'none' || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
+  const isCloud = ['tencent', 'geetest'].includes(type)
+  // Resolve the SDK lazily and retain startup validation for the synchronous provider.
+  let adapter = cloudProvider
+  if (isCloud && !adapter && type === 'geetest') adapter = createGeeTest(env)
+  if (type === 'tencent' && !adapter && (!env.TENCENT_APP_ID || !env.TENCENT_APP_SECRET ||
+    !env.TENCENT_SECRET_ID || !env.TENCENT_SECRET_KEY)) throw new Error('Missing Tencent CAPTCHA configuration')
+  async function getCloud () {
+    if (!adapter && type === 'tencent') adapter = await createTencent(env)
+    return adapter
+  }
+  const usedProofs = new Map()
+  let cloudVerifications = 0
   const authenticator = totp ? createTotp(env.TOTP_SECRET) : null
   let mail = sendEmail
   if (email) {
@@ -89,7 +102,9 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail }
     const id = token()
     rendering++
     try {
-      const { answer, publicData } = await captchaFactory(type)
+      const { answer, publicData } = isCloud
+        ? { answer: null, publicData: { type, ...(await getCloud()).publicConfig } }
+        : await captchaFactory(type)
       captchas.set(id, { answer, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
       res.json({ ...publicData, id })
     } catch {
@@ -98,13 +113,28 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail }
       rendering--
     }
   }
-  function verifyCaptcha (req, now) {
+  async function verifyCaptcha (req, now) {
     if (type === 'none') return true
     const id = req.body?.captchaId
     const entry = captchas.get(id)
     if (!bound(entry, req, now)) return false
     captchas.delete(id)
     const value = req.body?.captchaAnswer
+    if (isCloud) {
+      const proof = value
+      const ticket = type === 'tencent' ? proof?.ticket : proof?.lot_number
+      if (typeof ticket !== 'string' || !ticket || ticket.length > 4096) return false
+      clean(usedProofs, now)
+      const key = createHash('sha256').update(ticket).digest('hex')
+      if (usedProofs.has(key) || usedProofs.size >= 8192 || cloudVerifications >= 4) return false
+      // Reserve before the asynchronous request, including on errors. Cloud tickets
+      // expire at their provider; do not let concurrent login attempts reuse them.
+      usedProofs.set(key, { expires: now + 10 * minute })
+      cloudVerifications++
+      try {
+        return (await (await getCloud()).verify(proof, req.socket.remoteAddress)) === true
+      } catch { return false } finally { cloudVerifications-- }
+    }
     return type === 'image'
       ? typeof value === 'string' && equal(entry.answer, value.trim().toUpperCase())
       : Number.isInteger(value) && Math.abs(value - entry.answer) <= 4

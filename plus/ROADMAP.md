@@ -71,3 +71,15 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   limits, and use trusted server-derived IP for Tencent.
   Official docs: https://cloud.tencent.com/document/product/1110/36926
   and https://docs.geetest.com/gt4/deploy/server/
+
+- Cloud CAPTCHA adapters now participate in the login endpoint with origin/IP-bound
+  expiring challenges, bounded verification concurrency and one-use proof cache.
+  Official browser SDKs load inside an opaque-origin sandboxed iframe (no access
+  to the parent terminal or password form); commercial credentials remain server-side.
+  Experimental env-only mode, not yet UI-configurable. Real keys and provider
+  domain/iframe compatibility must be tested before enabling in production.
+- 96jiuliu/agent: installed the complete dependency tree with Node 24 for snapshot
+  764b71f, Vite production build completed. Full test run: 167 passed, 1 MCP SSE
+  test timed out; isolated retest also timed out. Investigate independently.
+  leonjay1103/1: upstream Tianai source 8b3dcaf checked out; Java 21 and Docker
+  available. Test machines receive source-only patches, no GitHub credentials.

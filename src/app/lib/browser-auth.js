@@ -117,9 +117,9 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const supplied = req.body?.password
     const valid = completing
       ? (mfa.email || mfa.totp) && mfa.verify(req, now)
-      : mfa.verifyCaptcha(req, now) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+      : await mfa.verifyCaptcha(req, now) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
     if (!valid) {
-      const count = (attempt?.count || 0) + 1
+      const count = (failures.get(ip)?.count || 0) + 1
       const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
       failures.set(ip, { count, retry: now + delay, until: now + 15 * minute })
       console.warn('Login failed from', ip)
