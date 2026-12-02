@@ -105,3 +105,9 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   merged settings validation and rollback without revision changes.
   Focused regression 43/43 passed, Standard lint passed. This hook is not
   yet connected to a write API; management remains read-only pending step-up.
+
+- Added one-use fresh-management middleware: successful full login grants a
+  two-minute sensitive-operation window, bound to session and origin; ordinary
+  activity cannot renew it. Anonymous mode is denied. Re-login rotates the
+  session. No production write route yet; UI must explicitly request re-login
+  and handle consumed authorization. Focused regression 45/45, lint passed.

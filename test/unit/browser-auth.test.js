@@ -25,6 +25,7 @@ async function fixture (t, options, overrides) {
   app.post('/app/login-captcha', auth.captcha)
   app.post('/app/logout', auth.logout)
   app.get('/app/private', auth.requireSession, (req, res) => res.json(req.auth))
+  app.post('/app/management', auth.requireFreshManagementSession, (req, res) => res.sendStatus(204))
   app.ws('/app/socket', ws => ws.on('message', data => ws.send(data)))
   t.after(() => {
     for (const ws of getWss().clients) ws.terminate()
@@ -367,3 +368,22 @@ for (const type of ['tencent', 'geetest']) {
     assert.equal(denied.headers.get('set-cookie'), null)
   })
 }
+
+test('fresh management authorization is origin-bound, single-use and requires login', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.post('/management', {})).status, 401)
+  const cookie = await f.login()
+  assert.equal((await f.post('/management', {}, { cookie, origin: 'https://evil.example' })).status, 403)
+  const results = await Promise.all([f.post('/management', {}, { cookie }), f.post('/management', {}, { cookie })])
+  assert.deepEqual(results.map(r => r.status).sort(), [204, 403])
+  assert.equal(await f.status(cookie), 200)
+  const renewed = await f.post('/login', { password: env.SERVER_PASS }, { cookie })
+  assert.equal(renewed.status, 200)
+  assert.equal((await f.post('/management', {}, { cookie })).status, 401)
+  assert.equal((await f.post('/management', {}, { cookie: renewed.headers.get('set-cookie').split(';')[0] })).status, 204)
+})
+
+test('anonymous mode cannot authorize sensitive management', async t => {
+  const f = await fixture(t, undefined, { ENABLE_AUTH: '' })
+  assert.equal((await f.post('/management', {})).status, 403)
+})

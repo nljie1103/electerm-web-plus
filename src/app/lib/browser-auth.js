@@ -130,7 +130,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
 
     revoke(sessionId(req))
     const id = randomBytes(32).toString('hex')
-    const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, sockets: new Set() }
+    const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, managementUntil: Date.now() + 2 * minute, sockets: new Set() }
     sessions.set(id, session)
     scheduleExpiry(id, session)
     res.cookie(cookieName, id, cookieOptions(req)).json({ ok: true })
@@ -163,6 +163,18 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return requireSession(req, res, next)
   }
 
+  // A fresh full login (including configured MFA) authorizes one sensitive
+  // operation. Ordinary session activity never extends this deadline.
+  function requireFreshManagementSession (req, res, next) {
+    return requireManagementSession(req, res, () => {
+      if (!validOrigin(req) || !matchesSessionOrigin(req)) return res.sendStatus(403)
+      const session = lookup(req)
+      if (!session || session.managementUntil <= Date.now()) return res.sendStatus(403)
+      session.managementUntil = 0
+      next()
+    })
+  }
+
   function verifyClient ({ req }, done) {
     if (!validOrigin(req) || !matchesSessionOrigin(req)) return done(false, 403)
     done(!enabled || !!lookup(req), 401)
@@ -177,5 +189,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
-  return { login, captcha, logout, requireSession, requireManagementSession, verifyClient, trackSocket }
+  return { login, captcha, logout, requireSession, requireManagementSession, requireFreshManagementSession, verifyClient, trackSocket }
 }
