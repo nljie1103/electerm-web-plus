@@ -1,3 +1,5 @@
+> **Electerm Web Plus — independent development preview.** Based on [Electerm Web](https://github.com/electerm/electerm-web) under MIT. This is not an official release. See [development roadmap](plus/ROADMAP.md). Multi-user and new provider settings are not yet available.
+
 <h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.github.io/electerm">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />

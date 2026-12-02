@@ -126,3 +126,6 @@ dist
 .workbuddy-ai
 # user config, created from config.sample.js
 /config.js
+
+# local dependencies
+/node_modules

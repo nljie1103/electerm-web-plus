@@ -1,3 +1,5 @@
+> **Electerm Web Plus — 独立二开开发预览。** 基于 MIT 协议的 [Electerm Web](https://github.com/electerm/electerm-web)，非官方发布版。详见[开发路线](plus/ROADMAP.md)。多用户及新验证码后台尚未实现。
+
 <h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
     <a href="https://electerm.github.io/electerm">
         <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />

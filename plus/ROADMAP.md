@@ -1,0 +1,54 @@
+# Electerm Web Plus — development contract
+
+Independent derivative of MIT-licensed electerm/electerm-web. Preserve original
+license and history. Upstream baseline: 81eabce8ec2cc95ea85aa089fd125169db4bca5f (6.0.6).
+Main is development, not a production release. No new upstream PRs.
+
+## Non-negotiable
+- Default single-user mode, optional multi-user mode; preserve upstream features and UI.
+- All normal security settings accessible in native UI, persisted on mounted volume.
+- Environment variables for bootstrap and documented emergency recovery only.
+- Enable multi-user only after every access path is audited; unknown interfaces denied
+  to restricted users. No cosmetic-only security controls. No public registration initially.
+- Never deliver shared SSH credentials to unauthorized browser clients. Resolve
+  authorized bookmark ID server-side, do not trust client-supplied host/credentials.
+- Preserve original license and use upstream libraries; maintain small adapter surface.
+- No secrets committed, no production changes, no untested stable image/tag.
+
+## Implementation order
+1. [x] Independent repository, upstream history, inherited CAPTCHA/MFA baseline.
+2. [ ] CI full build, unit/browser tests, Docker amd64/arm64 and upgrade tests; upstream
+   version comparison and candidate branch review, no automatic stable release.
+3. [ ] Separate durable security store, atomic updates, server-only encryption key,
+   authenticated settings API with reauthentication and safe rollback; native UI.
+4. [ ] Multi-user identity (Argon2id), session ownership, resource ACL via Casbin,
+   isolated personal data, server-side credentials, revocation of live connections,
+   audit events. Default OFF and inaccessible until HTTP/WS/RPC/SFTP/MCP boundaries
+   are fully protected. Consider isolated upstream worker processes for restricted users
+   if global state cannot be securely scoped. Do not grant local shell, arbitrary
+   fetch, filesystem or plugin execution to restricted users.
+5. [ ] CAPTCHA adapters: keep raster text; official Tianai Java service as optional
+   internal Compose service (slider, rotate, concat, word click, randomized selection);
+   Tencent Cloud official SDK and GeeTest v4 official integration, verify tickets
+   server-side and bind to single-use login attempt. No third-party scripts in
+   authenticated terminal UI. Provider outages fail closed, recovery via host CLI.
+6. [ ] SMTP setup/test, per-user email enrollment, OTPAuth QR enrollment + recovery
+   codes, session management, mandatory MFA policy. Never expose secrets in settings GET.
+7. [ ] Multi-user roles: admin, operator, connect-only, viewer, custom roles and
+   per-bookmark/group permissions; deny secrets/export unless explicitly authorized.
+   SSH command rights depend on target OS account; UI SFTP restrictions are not
+   OS security. Distinguish read-only session vs read-only bookmark.
+8. [ ] Independent Docker compose, persistent volumes, upgrade/rollback documentation,
+   full security and compatibility review; release only if all gates pass.
+
+## Current verified baseline
+Inherited commit a3f902f: local character CAPTCHA (captcha-canvas), slider renderer
+(node-puzzle), OTPAuth, Nodemailer; 23 focused tests passed previously. This is
+environment-configured single-user MFA; the planned native settings, multi-user,
+Tianai and cloud providers are NOT implemented. Existing high advisories reported
+for nanoid/tar/ws; review fixes separately. Full build, SMTP real delivery, cross-arch
+Docker, browser E2E not yet verified. Disk space on development machine is limited.
+Record actual changes/tests/blockers in subsequent commits or this file.
+
+CI workflow templates are in plus/ci; GitHub credential lacks workflow scope.
+Move them into .github/workflows with authorized credentials before claiming CI runs.
