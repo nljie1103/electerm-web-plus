@@ -61,7 +61,16 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     try {
       store = openSecurityStore(directory)
       const saved = store.publicSettings()
-      res.json({ ...saved, hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      const effective = { ...bootstrapEnv, ...saved.settings }
+      const policy = {
+        CAPTCHA_TYPE: effective.CAPTCHA_TYPE || 'none',
+        TIANAI_TYPE: effective.TIANAI_TYPE || 'SLIDER',
+        TIANAI_MODE: effective.TIANAI_MODE ?? 'random',
+        ENABLE_EMAIL_2FA: ['1', 'true'].includes(effective.ENABLE_EMAIL_2FA) ? '1' : '0',
+        ENABLE_TOTP: ['1', 'true'].includes(effective.ENABLE_TOTP) ? '1' : '0',
+        MFA_MODE: effective.MFA_MODE ?? 'all'
+      }
+      res.json({ ...saved, policy, hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {

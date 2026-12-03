@@ -4,6 +4,7 @@ import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
 import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { createTurnstile } from '../../../plus/captcha/turnstile.js'
+import { parseTianaiTypes, parseTianaiMode, parseMfaMode } from '../../../plus/captcha/tianai-policy.js'
 import { createTianai } from '../../../plus/captcha/tianai.js'
 import { createGeeTest, createTencent, validateTencentConfig } from '../../../plus/captcha/cloud.js'
 
@@ -36,9 +37,14 @@ function bound (entry, req, now) {
 }
 export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
   const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
-  const type = types.length > 1 ? 'multiple' : types[0] || 'none'
+  const tianaiTypes = parseTianaiTypes(env.TIANAI_TYPE || 'SLIDER')
+  const tianaiMode = parseTianaiMode(env.TIANAI_MODE)
+  const tianaiAll = types.includes('tianai') && tianaiMode === 'all' && tianaiTypes.length > 1
+  const type = types.length > 1 || tianaiAll ? 'multiple' : types[0] || 'none'
   const email = flag(env.ENABLE_EMAIL_2FA)
   const totp = flag(env.ENABLE_TOTP)
+  const mfaMode = parseMfaMode(env.MFA_MODE)
+  const alternativeMfa = email && totp && mfaMode === 'any'
   const active = types.length > 0 || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
   const cloudTypes = new Set(['tencent', 'geetest', 'turnstile'])
@@ -90,18 +96,23 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     try {
       const parts = []
       const answers = Object.create(null)
-      for (const provider of types) {
-        const generated = provider === 'tianai' ? await tianai.generate() : null
+      const requirements = types.flatMap(provider => provider !== 'tianai'
+        ? [{ provider, key: provider }]
+        : tianaiAll
+          ? tianaiTypes.map(subtype => ({ provider, key: 'tianai:' + subtype, subtype }))
+          : [{ provider, key: provider, subtype: tianaiTypes[randomInt(tianaiTypes.length)] }])
+      for (const { provider, key, subtype } of requirements) {
+        const generated = provider === 'tianai' ? await tianai.generate(subtype) : null
         const { answer, publicData } = generated
           ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
           : cloudTypes.has(provider)
             ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
             : await captchaFactory(provider)
-        answers[provider] = answer
-        parts.push({ ...publicData, id: types.length === 1 ? id : id + '-' + provider, ...(provider === 'turnstile' ? { cdata: id } : {}) })
+        answers[key] = answer
+        parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
       }
-      captchas.set(id, { answers, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
-      res.json(types.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts })
+      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
+      res.json(requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -115,19 +126,20 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (!bound(entry, req, now)) return false
     captchas.delete(id)
     const value = req.body?.captchaAnswer
-    if (types.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).length !== types.length || !types.every(p => Object.hasOwn(value, p)))) return false
+    const required = entry.requirements
+    if (required.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== required.length || !required.every(p => Object.hasOwn(value, p.key)))) return false
     // The configured list, never the browser, determines every required check.
     // Check local factors first to avoid needless external requests.
-    for (const provider of types.filter(p => !cloudTypes.has(p) && p !== 'tianai')) {
-      const proof = types.length === 1 ? value : value[provider]
-      const answer = entry.answers[provider]
+    for (const { provider, key } of required.filter(p => !cloudTypes.has(p.provider) && p.provider !== 'tianai')) {
+      const proof = required.length === 1 ? value : value[key]
+      const answer = entry.answers[key]
       if (!(provider === 'image'
         ? typeof proof === 'string' && equal(answer, proof.trim().toUpperCase())
         : Number.isInteger(proof) && Math.abs(proof - answer) <= 4)) return false
     }
-    for (const provider of types.filter(p => cloudTypes.has(p) || p === 'tianai')) {
-      const proof = types.length === 1 ? value : value[provider]
+    for (const { provider, key } of required.filter(p => cloudTypes.has(p.provider) || p.provider === 'tianai')) {
+      const proof = required.length === 1 ? value : value[key]
       if (cloudVerifications >= 4) return false
       if (provider !== 'tianai') {
         const ticket = provider === 'tencent' ? proof?.ticket : provider === 'geetest' ? proof?.lot_number : proof?.token
@@ -140,24 +152,51 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
       cloudVerifications++
       try {
         const passed = provider === 'tianai'
-          ? await tianai.verify(entry.answers[provider], proof)
+          ? await tianai.verify(entry.answers[key], proof)
           : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id)
         if (passed !== true) return false
       } catch { return false } finally { cloudVerifications-- }
     }
     return true
   }
+  function pendingResponse (id, entry, res) {
+    res.status(202).json({
+      challengeId: id,
+      email,
+      totp,
+      recovery: totp && typeof consumeRecoveryCode === 'function',
+      ...(alternativeMfa ? { mode: 'any', emailSent: entry.emailSent === true } : {})
+    })
+  }
+  async function sendAlternativeEmail (req, res, now) {
+    if (!alternativeMfa || req.body?.mfaAction !== 'send-email') return res.sendStatus(400)
+    const id = req.body?.challengeId
+    const entry = pending.get(id)
+    if (!bound(entry, req, now) || !entry.ready) return res.sendStatus(401)
+    if (entry.emailSent) return pendingResponse(id, entry, res)
+    if (entry.sending || now - lastMail < minute) return res.set('Retry-After', '60').sendStatus(429)
+    entry.sending = true
+    lastMail = now
+    const code = String(randomInt(1000000)).padStart(6, '0')
+    try {
+      await mail(code)
+      if (pending.get(id) !== entry || entry.expires <= Date.now()) return res.sendStatus(401)
+      entry.code = code
+      entry.emailSent = true
+      return pendingResponse(id, entry, res)
+    } catch { return res.sendStatus(503) } finally { entry.sending = false }
+  }
   async function start (req, res, now) {
     clean(pending, now)
-    if (pending.size >= maxEntries || (email && now - lastMail < minute)) {
+    if (pending.size >= maxEntries || (email && !alternativeMfa && now - lastMail < minute)) {
       res.set('Retry-After', '60').sendStatus(429)
       return
     }
     const id = token()
-    const code = email ? String(randomInt(1000000)).padStart(6, '0') : null
-    const entry = { ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email }
+    const code = email && !alternativeMfa ? String(randomInt(1000000)).padStart(6, '0') : null
+    const entry = { ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email || alternativeMfa }
     pending.set(id, entry)
-    if (email) {
+    if (email && !alternativeMfa) {
       lastMail = now
       try {
         await mail(code)
@@ -168,7 +207,7 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
         return
       }
     }
-    res.status(202).json({ challengeId: id, email, totp, recovery: totp && typeof consumeRecoveryCode === 'function' })
+    pendingResponse(id, entry, res)
   }
   function verify (req, now) {
     const id = req.body?.challengeId
@@ -183,8 +222,11 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (verificationFailures >= 20) return false
     verificationFailures++
     if (++entry.attempts >= 5) pending.delete(id)
-    if (email && !equal(entry.code, req.body?.emailCode)) return false
-    if (totp) {
+    const method = req.body?.mfaMethod
+    if (alternativeMfa && !['email', 'totp'].includes(method)) return false
+    if (email && (!alternativeMfa || method === 'email') &&
+      (typeof entry.code !== 'string' || (alternativeMfa && !entry.emailSent) || !equal(entry.code, req.body?.emailCode))) return false
+    if (totp && (!alternativeMfa || method === 'totp')) {
       const code = req.body?.totpCode
       if (typeof code !== 'string') return false
       if (code.length === 32 && !/[^a-f0-9]/.test(code) && typeof consumeRecoveryCode === 'function') {
@@ -204,5 +246,5 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     pending.delete(id)
     return true
   }
-  return { active, type, email, totp, challenge, verifyCaptcha, start, verify }
+  return { active, type, email, totp, challenge, verifyCaptcha, start, verify, sendAlternativeEmail }
 }

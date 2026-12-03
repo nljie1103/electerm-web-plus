@@ -1,16 +1,13 @@
 import { useState, useRef } from 'react'
-import { Alert, Button, Checkbox, Input, Modal, QRCode, Select, Space } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, QRCode, Radio, Select, Space } from 'antd'
 import { Secret, TOTP } from 'otpauth'
 import { SafetyOutlined } from '@ant-design/icons'
 import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
 const fields = [
-  ['CAPTCHA_TYPE', 'captcha-multi'],
-  ['TIANAI_TYPE', ['SLIDER', 'ROTATE', 'CONCAT', 'WORD_IMAGE_CLICK', 'POW']],
-  ['ENABLE_EMAIL_2FA', ['0', '1']],
   ['SMTP_HOST'], ['SMTP_PORT'], ['SMTP_USER'], ['SMTP_PASS', 'secret'],
   ['SMTP_FROM'], ['AUTH_EMAIL'],
-  ['ENABLE_TOTP', ['0', '1']], ['TOTP_SECRET', 'secret'],
+  ['TOTP_SECRET', 'secret'],
   ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
   ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret'],
   ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME']
@@ -81,8 +78,14 @@ export default function SecuritySettings () {
     setOpen(false)
   }
   const update = (key, value) => setPatch(previous => ({ ...previous, [key]: value }))
+  const policy = { ...data?.policy, ...patch }
+  const selectedProviders = (policy.CAPTCHA_TYPE || 'none').split(',').filter(p => p !== 'none')
+  const selectedTianai = (policy.TIANAI_TYPE ?? 'SLIDER').split(',').filter(Boolean)
+  const invalidTianai = !selectedTianai.length
+  const bothFactors = policy.ENABLE_EMAIL_2FA === '1' && policy.ENABLE_TOTP === '1'
+
   const edit = (key, kind, enabled) => {
-    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (kind === 'captcha-multi' ? 'none' : Array.isArray(kind) ? kind[0] : ''))
+    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (Array.isArray(kind) ? kind[0] : ''))
     else {
       setPatch(previous => {
         const next = { ...previous }
@@ -202,6 +205,47 @@ export default function SecuritySettings () {
               {recoveryCodes.length > 0 && (
                 <Alert type='warning' message={t('Copy these codes now; they are shown only once. Each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />
               )}
+              <div style={{ width: '100%' }}>
+                <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
+                <Select
+                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['image', 'slider', 'tianai', 'tencent', 'geetest', 'turnstile'].map(value => ({ value, label: value }))} onChange={values => {
+                    setPatch(previous => {
+                      const next = { ...previous, CAPTCHA_TYPE: values.join(',') || 'none' }
+                      if (!values.includes('tianai') && next.TIANAI_TYPE === '') delete next.TIANAI_TYPE
+                      return next
+                    })
+                  }}
+                />
+                {selectedProviders.includes('tianai') && (
+                  <Space direction='vertical' style={{ width: '100%', padding: 12 }}>
+                    <div>{t('Tianai challenge types', '天爱验证码类型')}</div>
+                    <Checkbox.Group
+                      disabled={busy} value={selectedTianai} options={[
+                        { value: 'SLIDER', label: t('Slider puzzle', '滑块拼图') },
+                        { value: 'ROTATE', label: t('Rotation', '旋转验证') },
+                        { value: 'CONCAT', label: t('Reconstruction', '滑动还原') },
+                        { value: 'WORD_IMAGE_CLICK', label: t('Word click', '文字点选') },
+                        { value: 'POW', label: t('Proof of work', '工作量证明') }
+                      ]} onChange={values => update('TIANAI_TYPE', values.join(','))}
+                    />
+                    {invalidTianai && <Alert type='error' message={t('Choose at least one type', '至少选择一种天爱验证码')} />}
+                    <Radio.Group disabled={busy} value={policy.TIANAI_MODE || 'random'} onChange={e => update('TIANAI_MODE', e.target.value)}>
+                      <Radio value='random'>{t('Random one', '随机一种')}</Radio>
+                      <Radio value='all'>{t('All selected', '全部通过')}</Radio>
+                    </Radio.Group>
+                  </Space>
+                )}
+                <div>{t('Second-factor methods', '二次身份验证方式')}</div>
+                <Checkbox checked={policy.ENABLE_EMAIL_2FA === '1'} disabled={busy} onChange={e => update('ENABLE_EMAIL_2FA', e.target.checked ? '1' : '0')}>{t('Email', '邮箱验证')}</Checkbox>
+                <Checkbox checked={policy.ENABLE_TOTP === '1'} disabled={busy} onChange={e => update('ENABLE_TOTP', e.target.checked ? '1' : '0')}>{t('Authenticator', '身份验证器')}</Checkbox>
+                {bothFactors && (
+                  <Radio.Group disabled={busy} value={policy.MFA_MODE || 'all'} onChange={e => update('MFA_MODE', e.target.value)}>
+                    <Radio value='all'>{t('Require both', '两种都要通过')}</Radio>
+                    <Radio value='any'>{t('User chooses either', '任选一种通过')}</Radio>
+                  </Radio.Group>
+                )}
+                {bothFactors && policy.MFA_MODE === 'any' && <Alert type='warning' message={t('Either factor can grant access after password and CAPTCHA. The weaker factor determines security.', '任选模式下，通过密码和验证码后，任一二次验证即可登录，安全性取决于较弱的方式。')} />}
+              </div>
               {fields.map(([key, kind]) => {
                 const enabled = Object.hasOwn(patch, key)
                 const secret = kind === 'secret'
@@ -211,13 +255,11 @@ export default function SecuritySettings () {
                     <Checkbox checked={enabled} disabled={busy} onChange={e => edit(key, kind, e.target.checked)}>{key}</Checkbox>
                     {!enabled
                       ? <span>{stored ? (secret ? t('Configured (hidden)', '已配置（隐藏）') : String(data.settings[key])) : t('No saved override', '无持久化覆盖值')}</span>
-                      : kind === 'captcha-multi'
-                        ? <Select mode='multiple' aria-label={key} disabled={busy} style={{ width: '100%' }} value={patch[key] === 'none' ? [] : patch[key].split(',')} options={['image', 'slider', 'tianai', 'tencent', 'geetest', 'turnstile'].map(value => ({ value, label: value }))} placeholder={t('No CAPTCHA selected', '未选择验证码')} onChange={values => update(key, values.join(',') || 'none')} />
-                        : Array.isArray(kind)
-                          ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
-                          : secret
-                            ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
-                            : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
+                      : Array.isArray(kind)
+                        ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
+                        : secret
+                          ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
+                          : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
                   </div>
                 )
               })}
@@ -229,7 +271,7 @@ export default function SecuritySettings () {
             <Button disabled={busy || !data} onClick={showAudit}>{t('Recent security audit', '近期安全审计')}</Button>
             <Button disabled={busy || !data || Object.keys(patch).length > 0 || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
             <Button disabled={busy || !data || Object.keys(patch).length > 0} onClick={testMail}>{t('Test saved SMTP', '测试已保存 SMTP')}</Button>
-            <Button type='primary' disabled={busy || !data || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
+            <Button type='primary' disabled={busy || !data || invalidTianai || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
             <Button
               danger disabled={busy || !data?.hasPrevious} onClick={() => {
                 if (window.confirm(t('Restore previous saved settings?', '恢复上一版已保存配置？'))) write(true)

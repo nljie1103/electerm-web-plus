@@ -121,6 +121,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       const seconds = Math.ceil(((attempt?.retry || now + minute) - now) / 1000)
       return res.set('Retry-After', String(seconds)).sendStatus(429)
     }
+    if (req.body?.mfaAction !== undefined) return mfa.sendAlternativeEmail(req, res, now)
     const completing = req.body?.challengeId !== undefined
     const supplied = req.body?.password
     const valid = completing

@@ -245,3 +245,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   boundary. Official dummy widget and Siteverify passed separately in a
   browser harness, but real hostname/action/cdata acceptance requires actual
   Cloudflare credentials. Focused regression 70/70 passed.
+
+- v6.0.6-plus.26: nested Tianai type selection, server-side random or
+  all-required subtype batches with independent proof keys; legacy single
+  type kept. Second factors independently enabled and all (default) or
+  any when both enabled; any mode sends email only on request against a
+  pending login, leaving TOTP usable without SMTP delivery. Native settings
+  shows nested controls and effective saved/host policy. JSON limit enlarged
+  to 384 KiB only on CAPTCHA submission routes. Four new targeted policy
+  tests and existing regression 74/74 pass; changed JSX transforms passed.
+  Real browser/Java multi-subtype and live SMTP validation remain pending.

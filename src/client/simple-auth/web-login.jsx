@@ -4,6 +4,7 @@ import {
   Button,
   ConfigProvider,
   Input,
+  Radio,
   Space,
   Spin,
   Typography,
@@ -88,6 +89,16 @@ export default auto(function Login ({ store }) {
   const [pending, setPending] = useState(null)
   const [emailCode, setEmailCode] = useState('')
   const [totpCode, setTotpCode] = useState('')
+  const [mfaMethod, setMfaMethod] = useState('totp')
+  const alternative = pending?.mode === 'any'
+  const showEmail = pending?.email && (!alternative || mfaMethod === 'email')
+  const showTotp = pending?.totp && (!alternative || mfaMethod === 'totp')
+  const emailReady = showEmail && (!alternative || pending.emailSent)
+  const validEmail = emailCode.length === 6 && !/[^0-9]/.test(emailCode)
+  const validTotp = (totpCode.length === 6 && !/[^0-9]/.test(totpCode)) ||
+    (pending?.recovery && totpCode.length === 32 && !/[^a-f0-9]/.test(totpCode))
+  const mfaReady = (!showEmail || (emailReady && validEmail)) && (!showTotp || validTotp)
+
   const captchaEnabled = window.et.captchaType && window.et.captchaType !== 'none'
   const [lang, setLang] = useState(loginLang)
   const [mode, setMode] = useState(readLoginTheme)
@@ -151,6 +162,7 @@ export default auto(function Login ({ store }) {
 
   const restart = () => {
     setPending(null)
+    setMfaMethod('totp')
     setPass('')
     setEmailCode('')
     setTotpCode('')
@@ -158,7 +170,19 @@ export default auto(function Login ({ store }) {
     refreshCaptcha()
   }
 
+  const requestEmail = async () => {
+    if (!alternative || !pending || submitting.current) return
+    submitting.current = true
+    setError('')
+    try {
+      const result = await store.login({ challengeId: pending.challengeId, mfaAction: 'send-email' })
+      if (result && typeof result === 'object') setPending(result)
+      else setError(result || 'loginFailed')
+    } finally { submitting.current = false }
+  }
+
   const handleSubmit = async () => {
+    if (pending && !mfaReady) return
     if (!pending && !pass) {
       return setError('passwordRequired')
     } else if (submitting.current) {
@@ -171,10 +195,11 @@ export default auto(function Login ({ store }) {
     setError('')
     try {
       const result = await store.login(pending
-        ? { challengeId: pending.challengeId, emailCode, totpCode }
+        ? { challengeId: pending.challengeId, emailCode, totpCode, ...(alternative ? { mfaMethod } : {}) }
         : { password: pass, captchaId: captcha?.id, captchaAnswer: captchaPayload(captcha, captchaAnswer) })
       if (result && typeof result === 'object') {
         setPending(result)
+        setMfaMethod('totp')
         setPass('')
         setCaptcha(null)
         setCaptchaAnswer({})
@@ -212,13 +237,22 @@ export default auto(function Login ({ store }) {
           {pending
             ? (
               <div className='login-verification'>
-                {pending.email && (
+                {alternative && (
+                  <Radio.Group value={mfaMethod} disabled={logining} onChange={e => { setMfaMethod(e.target.value); setError(''); setEmailCode(''); setTotpCode('') }}>
+                    <Radio value='totp'>{lang === 'zh' ? '身份验证器' : 'Authenticator'}</Radio>
+                    <Radio value='email'>{lang === 'zh' ? '邮箱验证' : 'Email'}</Radio>
+                  </Radio.Group>
+                )}
+                {showEmail && alternative && !pending.emailSent && (
+                  <Button block disabled={logining} onClick={requestEmail}>{lang === 'zh' ? '发送邮箱验证码' : 'Send email code'}</Button>
+                )}
+                {emailReady && (
                   <Input aria-label={t.emailCode} placeholder={t.emailCode} value={emailCode} inputMode='numeric' autoComplete='one-time-code' maxLength={6} onChange={e => setEmailCode(e.target.value)} onPressEnter={handleSubmit} />
                 )}
-                {pending.totp && (
+                {showTotp && (
                   <Input aria-label={t.totpCode} placeholder={pending.recovery ? (lang === 'zh' ? '六位验证码或恢复码' : 'Authenticator or recovery code') : t.totpCode} value={totpCode} inputMode={pending.recovery ? 'text' : 'numeric'} autoComplete='one-time-code' maxLength={pending.recovery ? 32 : 6} onChange={e => setTotpCode(e.target.value)} onPressEnter={handleSubmit} />
                 )}
-                <Button type='primary' block disabled={logining || fetchingUser || (pending.email && !/^\d{6}$/.test(emailCode)) || (pending.totp && !(totpCode.length === 6 && !/[^0-9]/.test(totpCode)) && !(pending.recovery && totpCode.length === 32 && !/[^a-f0-9]/.test(totpCode)))} onClick={handleSubmit}>{t.signIn}</Button>
+                <Button type='primary' block disabled={logining || fetchingUser || !mfaReady} onClick={handleSubmit}>{t.signIn}</Button>
                 <Button type='link' disabled={logining} onClick={restart}>{t.backToLogin}</Button>
               </div>
               )

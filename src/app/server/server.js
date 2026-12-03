@@ -58,7 +58,12 @@ export async function createApp () {
   app.use(express.urlencoded({ extended: true }))
 
   // parse application/json
-  app.use(express.json())
+  const parseJson = express.json()
+  const parseCaptchaJson = express.json({ limit: '384kb' })
+  app.use((req, res, next) => {
+    const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
+    return (isCaptchaSubmission ? parseCaptchaJson : parseJson)(req, res, next)
+  })
 
   app.use(morgan(
     ':method :url :status :res[content-length] - :response-time ms'

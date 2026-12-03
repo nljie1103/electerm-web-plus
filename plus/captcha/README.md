@@ -41,3 +41,18 @@ Turnstile 配置 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY、TURNSTILE_HOSTNAME
 其他三种第三方/本地 SDK 的 opaque-origin 隔离保持不变。
 官方 dummy widget + Siteverify 测试可通过，但 dummy 响应不含真实 action/cdata；
 因此正式登录配置禁止使用 dummy keys，必须用真实凭据和部署域名验收。
+
+## 二级验证策略
+
+天爱支持 TIANAI_TYPE=SLIDER,ROTATE,CONCAT,WORD_IMAGE_CLICK,POW 中的任意非空子集。
+TIANAI_MODE=random（默认）由服务端随机选择一个；all 为每种类型创建独立挑战，
+全部验证通过才允许继续。单类型旧配置保持兼容。随机模式不保证每次抽到不同类型，
+刷新可能重新抽取；若必须逐项通过，请选择 all。
+外层 CAPTCHA_TYPE 仍为所有选中提供商均须通过。
+
+二次身份验证可独立开启邮箱和 TOTP。MFA_MODE=all（默认）要求所有已启用方式，
+any 在两者都启用时允许登录者选择任一种。任选模式的邮箱验证码按需发送；
+SMTP 失败不影响已启用的 TOTP 路径。仅开启一种时必须通过该方式。
+密码和已启用的 CAPTCHA 不受 MFA_MODE 影响。
+任选模式的安全性取决于较弱的验证方式，建议高安全部署保留 all。
+恢复码仅替代 TOTP，不作为独立第三种验证方式。
