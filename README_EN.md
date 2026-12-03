@@ -26,7 +26,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | 🛡️ **Login protection** | Eight optional CAPTCHA providers, including self-hosted and commercial options, with combined verification |
 | 🔐 **Two-factor authentication** | Email codes, TOTP authenticators, QR enrollment and single-use recovery codes |
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
-| 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, fresh authentication for sensitive actions, and security auditing |
+| 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
 > **Development preview:** Single-user operation only. Account, role and credential-vault foundations are not fully integrated; multi-user mode cannot be enabled. Live commercial CAPTCHA, cross-architecture deployments and complete browser acceptance remain pending. This is not an official Electerm distribution. No stable Plus Release or public Docker image is available.
 
@@ -102,7 +102,7 @@ Open **http://127.0.0.1:5577** and sign in with the generated `SERVER_PASS` in y
 | Security settings | `settings.sqlite` and `settings.key` in `PLUS_SECURITY_DIR`; settings encrypted with AES-256-GCM |
 | Sessions and challenges | In memory; CAPTCHA 120 seconds, second-factor challenge 5 minutes, session idle 30 minutes or absolute lifetime 12 hours |
 
-Saved verification settings take effect on the next login without a restart. Expired management authorization can be renewed in place without discarding drafts. Enabling or changing email verification requires confirmation of a code actually sent to the configured recipient. Stop the service and back up the databases, `.env` and the complete security settings directory before upgrading. **Keep the matching key and database together.** Never commit backups or secrets. Encryption cannot protect against an attacker who controls the service account and can read the key.
+Saved verification settings take effect on the next login without a restart. A valid administrator session is sufficient for settings, tests and credential management without repeated login verification. Enabling or changing email verification requires confirmation of a code actually sent to the configured recipient. Stop the service and back up the databases, `.env` and the complete security settings directory before upgrading. **Keep the matching key and database together.** Never commit backups or secrets. Encryption cannot protect against an attacker who controls the service account and can read the key.
 
 Public deployment requires separate acceptance testing. Run a single instance; provider failures do not silently bypass verification. For old NeDB data, follow the [upstream migration documentation](https://github.com/electerm/electerm-web) before importing.
 

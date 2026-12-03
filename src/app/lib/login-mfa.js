@@ -186,7 +186,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (!alternativeMfa || req.body?.mfaAction !== 'send-email') return res.sendStatus(400)
     const id = req.body?.challengeId
     const entry = pending.get(id)
-    if (!bound(entry, req, now) || entry.managementSession !== req.managementSession || !entry.ready) return res.sendStatus(401)
+    if (!bound(entry, req, now) || !entry.ready) return res.sendStatus(401)
     if (entry.emailSent) return pendingResponse(id, entry, res)
     if (entry.sending || now - securityState.lastMail < minute) return res.set('Retry-After', '60').sendStatus(429)
     entry.sending = true
@@ -208,7 +208,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     }
     const id = token()
     const code = email && !alternativeMfa ? String(randomInt(1000000)).padStart(6, '0') : null
-    const entry = { managementSession: req.managementSession, ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email || alternativeMfa }
+    const entry = { ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email || alternativeMfa }
     pending.set(id, entry)
     if (email && !alternativeMfa) {
       securityState.lastMail = now
@@ -226,7 +226,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   function verify (req, now) {
     const id = req.body?.challengeId
     const entry = pending.get(id)
-    if (!bound(entry, req, now) || entry.managementSession !== req.managementSession || !entry.ready) return false
+    if (!bound(entry, req, now) || !entry.ready) return false
     if (now >= securityState.verificationWindow) {
       securityState.verificationWindow = now + minute
       securityState.verificationFailures = 0

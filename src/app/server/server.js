@@ -60,7 +60,7 @@ export async function createApp () {
   const parseJson = express.json()
   const parseCaptchaJson = express.json({ limit: '384kb' })
   app.use((req, res, next) => {
-    const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/plus/security-settings/reauth', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
+    const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
     return (isCaptchaSubmission ? parseCaptchaJson : parseJson)(req, res, next)
   })
 

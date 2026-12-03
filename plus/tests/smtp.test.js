@@ -39,7 +39,7 @@ test('SMTP transport requires TLS, accepts one recipient, rejects failure and cl
   assert.throws(() => smtpOptions({ ...settings, SMTP_FROM: 'a@example.com' + String.fromCharCode(10) + 'bcc: b@example.com' }), /Invalid/)
 })
 
-test('SMTP test endpoint uses saved revision, fresh login and a bounded send rate', async t => {
+test('SMTP test endpoint uses saved revision, a valid session and a bounded send rate', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'plus-smtp-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const store = openSecurityStore(dir)
@@ -80,7 +80,7 @@ test('SMTP test endpoint uses saved revision, fresh login and a bounded send rat
   const response = await post(path, { revision: 1 }, cookie)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { accepted: true, revision: 1 })
-  assert.equal((await post(path, { revision: 1 }, cookie)).status, 403)
+  assert.equal((await post(path, { revision: 1 }, cookie)).status, 429)
   assert.equal((await post(path, { revision: 1 }, await login())).status, 429)
   assert.equal(calls, 1)
 })

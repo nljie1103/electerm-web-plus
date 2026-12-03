@@ -65,7 +65,11 @@ test('recovery codes require full authentication, are shown once and cannot be r
   const { codes } = await generated.json()
   assert.equal(new Set(codes).size, 10)
   assert.equal(store.recoveryCount(), 10)
-  assert.equal((await post(path + '/recovery-codes', { revision: 0 }, cookie)).status, 403)
+  const replacement = await post(path + '/recovery-codes', { revision: 0 }, cookie)
+  assert.equal(replacement.status, 200)
+  const newCodes = (await replacement.json()).codes
+  assert.equal(store.consumeRecoveryCode(secret.base32, codes[0]), false)
+  codes.splice(0, codes.length, ...newCodes)
   const read = await (await fetch(base + path, { headers: { cookie } })).json()
   assert.equal(read.recoveryCount, 10)
   assert.equal(read.codes, undefined)

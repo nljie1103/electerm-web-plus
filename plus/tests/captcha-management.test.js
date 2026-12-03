@@ -62,7 +62,7 @@ for (const type of ['tencent', 'geetest', 'tianai']) {
     assert.equal(data.type, type)
     const proof = { fixture: true, ...(type === 'tencent' ? { ticket: 'fixture-ticket' } : type === 'geetest' ? { lot_number: 'fixture-lot' } : {}) }
     const body = { revision: 1, captchaId: data.id, captchaAnswer: proof }
-    assert.equal((await post(path + '/challenge', { revision: 1 }, cookie)).status, 403)
+    assert.equal((await post(path + '/challenge', { revision: 1 }, cookie)).status, 429)
     assert.equal((await post(path + '/verify', body)).status, 401)
     const other = await login()
     assert.equal((await post(path + '/verify', body, other)).status, 409)

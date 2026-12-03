@@ -12,8 +12,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   if (!env.PLUS_SECURITY_DIR || env.PLUS_SECURITY_RECOVERY === '1' || runningRevision === null) return
   const directory = env.PLUS_SECURITY_DIR
   const enrollment = createEmailEnrollment({ send: sendEnrollment })
-  app.post('/api/plus/security-settings/reauth', auth.managementLogin)
-  app.post('/api/plus/security-settings/email-enrollment', auth.requireRecentManagementSession, async (req, res) => {
+  app.post('/api/plus/security-settings/email-enrollment', auth.requireManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || Object.keys(body).length !== 2 || !Number.isSafeInteger(body.revision) ||
@@ -40,7 +39,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   let lastCaptchaTest = 0
   const cookieBinding = req => createHash('sha256').update(req.headers.cookie || '').digest('hex')
   const testPath = '/api/plus/security-settings/captcha-test'
-  app.post(testPath + '/challenge', auth.requireFreshManagementSession, async (req, res) => {
+  app.post(testPath + '/challenge', auth.requireManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
@@ -104,7 +103,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
-  app.post('/api/plus/security-settings/reveal-provider', auth.requireFreshManagementSession, (req, res) => {
+  app.post('/api/plus/security-settings/reveal-provider', auth.requireManagementSession, (req, res) => {
     if (!req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2 ||
@@ -183,7 +182,6 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       if (emailVerified) {
         try { store.recordAudit('email-enrollment-verified', revision) } catch { /* Settings already committed. */ }
       }
-      req.consumeManagement?.()
       res.json({ revision, runningRevision, restartRequired: revision !== runningRevision })
     } catch (err) {
       if (err instanceof TypeError && proofRequired && !emailVerified) return res.status(400).json({ error: 'email-proof-required' })
@@ -192,7 +190,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   }
-  app.post('/api/plus/security-settings/smtp-test', auth.requireFreshManagementSession, async (req, res) => {
+  app.post('/api/plus/security-settings/smtp-test', auth.requireManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
@@ -231,7 +229,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       testingMail = false
     }
   })
-  app.post('/api/plus/security-settings/recovery-codes', auth.requireFreshManagementSession, (req, res) => {
+  app.post('/api/plus/security-settings/recovery-codes', auth.requireManagementSession, (req, res) => {
     if (!req.is('application/json')) return res.sendStatus(415)
     if (!['1', 'true'].includes(env.ENABLE_TOTP) || !env.TOTP_SECRET) return res.sendStatus(409)
     const body = req.body
@@ -247,6 +245,6 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
-  app.put('/api/plus/security-settings', activatePolicy ? auth.requireRecentManagementSession : auth.requireFreshManagementSession, (req, res) => write(req, res))
-  app.post('/api/plus/security-settings/restore', activatePolicy ? auth.requireRecentManagementSession : auth.requireFreshManagementSession, (req, res) => write(req, res, true))
+  app.put('/api/plus/security-settings', auth.requireManagementSession, (req, res) => write(req, res))
+  app.post('/api/plus/security-settings/restore', auth.requireManagementSession, (req, res) => write(req, res, true))
 }

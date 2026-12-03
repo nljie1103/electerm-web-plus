@@ -106,15 +106,11 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return mfa.challenge(req, res)
   }
 
-  async function login (req, res, management = false) {
-    management = management === true
+  async function login (req, res) {
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
-    if (!enabled) return management ? res.sendStatus(403) : res.json({ ok: true })
+    if (!enabled) return res.json({ ok: true })
     const current = mfa
-    const managementId = management ? sessionId(req) : undefined
-    if (management && (!lookup(req) || !matchesSessionOrigin(req))) return res.sendStatus(401)
-    req.managementSession = managementId
     // Bound memory even when requests come from many distinct addresses.
     // Behind a proxy the bucket covers that proxy; forwarded IPs are untrusted.
     const now = Date.now()
@@ -149,15 +145,9 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     if (!audit('login-success')) return res.sendStatus(503)
     failures.delete(ip)
 
-    if (management) {
-      const session = lookup(req)
-      if (!session || current !== mfa || sessionId(req) !== managementId) return res.sendStatus(401)
-      session.managementUntil = Date.now() + 2 * minute
-      return res.json({ ok: true })
-    }
     revoke(sessionId(req))
     const id = randomBytes(32).toString('hex')
-    const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, managementUntil: Date.now() + 2 * minute, sockets: new Set() }
+    const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, sockets: new Set() }
     sessions.set(id, session)
     scheduleExpiry(id, session)
     res.cookie(cookieName, id, cookieOptions(req)).json({ ok: true })
@@ -191,25 +181,6 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return requireSession(req, res, next)
   }
 
-  // Reauthentication does not replace the session or disconnect terminals.
-  function managementLogin (req, res) {
-    return requireManagementSession(req, res, () => login(req, res, true))
-  }
-  function requireRecentManagementSession (req, res, next) {
-    return requireManagementSession(req, res, () => {
-      if (!validOrigin(req) || !matchesSessionOrigin(req)) return res.sendStatus(403)
-      const session = lookup(req)
-      if (!session || session.managementUntil <= Date.now()) return res.sendStatus(403)
-      req.consumeManagement = () => { session.managementUntil = 0 }
-      next()
-    })
-  }
-  function requireFreshManagementSession (req, res, next) {
-    return requireRecentManagementSession(req, res, () => {
-      req.consumeManagement()
-      next()
-    })
-  }
   // Construct the replacement before committing durable configuration.
   // No await between the SQLite commit and activating this prepared policy.
   function prepareMfa (effective) {
@@ -220,8 +191,6 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       for (const id of sessions.keys()) {
         if (id !== keep) revoke(id)
       }
-      const session = sessions.get(keep)
-      if (session) session.managementUntil = 0
     }
   }
 
@@ -239,5 +208,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
-  return { login, captcha, logout, requireSession, requireManagementSession, requireFreshManagementSession, requireRecentManagementSession, managementLogin, prepareMfa, verifyClient, trackSocket }
+  return { login, captcha, logout, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

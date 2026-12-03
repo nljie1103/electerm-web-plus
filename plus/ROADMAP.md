@@ -20,7 +20,7 @@ Main is development, not a production release. No new upstream PRs.
 2. [ ] CI full build, unit/browser tests, Docker amd64/arm64 and upgrade tests; upstream
    version comparison and candidate branch review, no automatic stable release.
 3. [ ] Separate durable security store, atomic updates, server-only encryption key,
-   authenticated settings API with reauthentication and safe rollback; native UI.
+   authenticated settings API with session authorization and safe rollback; native UI.
 4. [ ] Multi-user identity (Argon2id), session ownership, resource ACL via Casbin,
    isolated personal data, server-side credentials, revocation of live connections,
    audit events. Default OFF and inaccessible until HTTP/WS/RPC/SFTP/MCP boundaries
@@ -294,3 +294,7 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   npm audit still reports the seven pre-existing findings and none for
   the new rendering packages. Linux x64 glibc tested; browser interaction,
   ARM64/musl deployment and long-running stress acceptance remain pending.
+
+## v6.0.6-plus.35
+
+- Remove the separate two-minute, one-operation management authorization and in-page reauthentication flow. All settings, tests, credential viewing and recovery-code operations use the valid administrator session and origin checks. New email/TOTP enrollment proofs, rate limits, audit and immediate policy activation are retained. Earlier entries describe historical behavior.

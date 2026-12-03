@@ -9,7 +9,7 @@ import { createBrowserAuth } from '../../src/app/lib/browser-auth.js'
 import { mountSecuritySettings } from '../security/routes.js'
 import { needsEmailEnrollment } from '../security/email-enrollment.js'
 
-test('live settings apply immediately, reject old sessions, support in-page reauthentication and require email binding proof', async t => {
+test('live settings apply immediately, reject old sessions, allow repeated writes in the same session and require email binding proof', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'plus-live-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const env = { ENABLE_AUTH: '1', SERVER_PASS: 'fixture', HOST: '127.0.0.1', PLUS_SECURITY_DIR: dir }
@@ -46,10 +46,6 @@ test('live settings apply immediately, reject old sessions, support in-page reau
   assert.deepEqual(await saved.json(), { revision: 1, runningRevision: 1, restartRequired: false })
   assert.equal((await fetch(base + '/private', { headers: { cookie: other } })).status, 401)
   assert.equal((await fetch(base + '/private', { headers: { cookie } })).status, 200)
-  assert.equal((await save(1, { CAPTCHA_TYPE: 'altcha' })).status, 403)
-  const renewed = await post(path + '/reauth', { password: 'fixture' }, cookie)
-  assert.equal(renewed.status, 200)
-  assert.equal(renewed.headers.get('set-cookie'), null)
   const active = await save(1, { CAPTCHA_TYPE: 'altcha' })
   assert.deepEqual(await active.json(), { revision: 2, runningRevision: 2, restartRequired: false })
   assert.equal((await (await post('/captcha', {})).json()).type, 'altcha')
