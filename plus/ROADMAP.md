@@ -271,3 +271,14 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   complete due to verification machine tool errors; hCaptcha real credentials
   and domain acceptance are pending. npm audit reports seven existing
   production dependency findings, none attributed to the new ALTCHA packages.
+
+- v6.0.6-plus.28: final planned CAPTCHA provider, Google reCAPTCHA
+  Enterprise checkbox and official v1 CreateAssessment REST integration.
+  API key in private request header and encrypted settings, exact hostname
+  and LOGIN action, configurable risk threshold (0.5 default), one-use
+  batch/token handling and fail-closed quota/network errors. No legacy
+  SiteVerify or new third-party dependency. Google script HTTP 200.
+  Targeted tests 76/76 on Node 22 and Node 24, production Vite build passed.
+  Actual Google credentials and deployment domain/browser acceptance remain
+  pending; same-origin widget frame is a trust decision, not isolation.
+  No additional CAPTCHA providers planned.

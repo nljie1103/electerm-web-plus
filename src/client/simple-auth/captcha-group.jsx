@@ -32,6 +32,7 @@ const tianaiNames = {
 const names = {
   altcha: ['ALTCHA', 'ALTCHA 工作量证明'],
   hcaptcha: ['hCaptcha', 'hCaptcha'],
+  recaptcha: ['Google reCAPTCHA', 'Google reCAPTCHA'],
   tianai: ['Tianai', '天爱'],
   tencent: ['Tencent', '腾讯'],
   geetest: ['GeeTest', '极验'],

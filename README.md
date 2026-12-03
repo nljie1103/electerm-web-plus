@@ -229,7 +229,7 @@ off; no third-party CAPTCHA service or API key is required.
 
 | Variable | Value / purpose |
 | --- | --- |
-| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `altcha,tianai,tencent,geetest,turnstile,hcaptcha` |
+| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
 | `ENABLE_EMAIL_2FA` | `1` to require an emailed code |
 | `SMTP_HOST`, `SMTP_PORT` | SMTP server, port (default 587, STARTTLS required; 465 uses TLS) |
 | `SMTP_USER`, `SMTP_PASS` | SMTP credentials, if required |

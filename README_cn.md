@@ -225,7 +225,7 @@ Docker 环境变量）启用下列功能，默认均关闭，不依赖第三方�
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `CAPTCHA_TYPE` | `none`（默认）或逗号分隔组合 `altcha,tianai,tencent,geetest,turnstile,hcaptcha` |
+| `CAPTCHA_TYPE` | `none`（默认）或逗号分隔组合 `altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
 | `ENABLE_EMAIL_2FA` | `1` 启用邮箱验证码 |
 | `SMTP_HOST`、`SMTP_PORT` | SMTP 服务器及端口（默认 587，强制 STARTTLS；465 使用 TLS） |
 | `SMTP_USER`、`SMTP_PASS` | SMTP 认证信息（如有需要） |

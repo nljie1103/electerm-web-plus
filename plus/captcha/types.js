@@ -1,4 +1,4 @@
-export const captchaTypes = Object.freeze(['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha'])
+export const captchaTypes = Object.freeze(['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'])
 
 // All selected providers are required; removed types are invalid.
 export function parseCaptchaTypes (value = 'none') {

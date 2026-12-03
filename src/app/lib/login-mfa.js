@@ -2,6 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto
 import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
 import { createAltcha } from '../../../plus/captcha/altcha.js'
+import { createRecaptcha } from '../../../plus/captcha/recaptcha.js'
 import { createHCaptcha } from '../../../plus/captcha/hcaptcha.js'
 import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { createTurnstile } from '../../../plus/captcha/turnstile.js'
@@ -48,7 +49,7 @@ export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider,
   const alternativeMfa = email && totp && mfaMode === 'any'
   const active = types.length > 0 || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
-  const cloudTypes = new Set(['tencent', 'geetest', 'turnstile', 'hcaptcha'])
+  const cloudTypes = new Set(['tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'])
   const altcha = types.includes('altcha') ? (altchaProvider || createAltcha()) : null
   const tianai = types.includes('tianai') ? (tianaiProvider || createTianai(env)) : null
   const adapters = new Map()
@@ -58,6 +59,7 @@ export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider,
     else if (provider === 'geetest') adapters.set(provider, createGeeTest(env))
     else if (provider === 'turnstile') adapters.set(provider, createTurnstile(env))
     else if (provider === 'hcaptcha') adapters.set(provider, createHCaptcha(env))
+    else if (provider === 'recaptcha') adapters.set(provider, createRecaptcha(env))
     else validateTencentConfig(env)
   }
   async function getCloud (provider) {

@@ -10,7 +10,8 @@ const fields = [
   ['TOTP_SECRET', 'secret'],
   ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
   ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret'],
-  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME'], ['HCAPTCHA_SITE_KEY'], ['HCAPTCHA_SECRET_KEY', 'secret']
+  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME'], ['HCAPTCHA_SITE_KEY'], ['HCAPTCHA_SECRET_KEY', 'secret'],
+  ['RECAPTCHA_PROJECT_ID'], ['RECAPTCHA_SITE_KEY'], ['RECAPTCHA_API_KEY', 'secret'], ['RECAPTCHA_HOSTNAME'], ['RECAPTCHA_MIN_SCORE']
 ]
 
 export default function SecuritySettings () {
@@ -208,7 +209,7 @@ export default function SecuritySettings () {
               <div style={{ width: '100%' }}>
                 <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
                 <Select
-                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha'].map(value => ({ value, label: value }))} onChange={values => {
+                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].map(value => ({ value, label: value }))} onChange={values => {
                     setPatch(previous => {
                       const next = { ...previous, CAPTCHA_TYPE: values.join(',') || 'none' }
                       if (!values.includes('tianai') && next.TIANAI_TYPE === '') delete next.TIANAI_TYPE

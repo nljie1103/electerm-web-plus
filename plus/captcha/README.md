@@ -72,3 +72,19 @@ hCaptcha 与 Turnstile 的同源 iframe 不构成安全隔离边界。
 
 旧 image、slider 类型及其三个依赖已删除，不提供兼容迁移。
 旧配置包含已删除类型时启动失败；新安装使用新类型或明确选择 none。
+
+## Google reCAPTCHA
+
+Google Cloud reCAPTCHA 使用官方 Enterprise checkbox key 与 v1 CreateAssessment。
+配置 RECAPTCHA_PROJECT_ID、RECAPTCHA_SITE_KEY、RECAPTCHA_API_KEY、
+RECAPTCHA_HOSTNAME（精确域名）及可选 RECAPTCHA_MIN_SCORE（默认 0.5，0.1 至 1.0）。
+Google Cloud 项目启用 reCAPTCHA Enterprise API，建立真实网站 checkbox key，
+开启域名限制，API key 限制为该 API（如适用再限制服务器出口 IP）。
+不要使用 Google Cloud 的固定测试评分/测试挑战密钥作为正式保护。
+后端校验 valid、hostname、action=LOGIN 及最低风险评分；API key 只在服务端使用。
+额度用尽、服务不可用、低分、缺失评分、重复票据均拒绝登录，不回退旧 SiteVerify。
+免费额度每月 10000 次评估（官方按组织累计），超额须开通结算；
+不启用结算时超额返回错误。注意新站评分可能需要调优。
+同源 iframe 不构成安全隔离边界；必须信任 Google 官方脚本。
+官方文档：https://docs.cloud.google.com/recaptcha/docs/create-assessment-website
+真实凭据与部署域名需完成上线验收。
