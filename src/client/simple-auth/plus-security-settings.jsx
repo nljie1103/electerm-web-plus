@@ -412,9 +412,9 @@ export default function SecuritySettings () {
                   <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
                 </Space>
                 {captchaTest && (
-                  <div className='plus-security-subsection'>
+                  <div className='plus-security-subsection plus-security-captcha-test'>
                     <Alert type='info' message={t('Complete the challenge and test server verification.', '完成验证码后测试服务端验证，不改变当前登录策略。')} />
-                    <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
+                    <CaptchaGroup test key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
                     <Space wrap>
                       <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
                       <Button disabled={busy} onClick={clearCaptchaTest}>{t('Cancel test', '取消测试')}</Button>

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from 'antd'
+import { CheckCircleOutlined, SafetyOutlined, CloseOutlined } from '@ant-design/icons'
+import { createPortal } from 'react-dom'
 
-// Tianai/Tencent/GeeTest use opaque-origin frames. Official Turnstile, hCaptcha and reCAPTCHA
-// requires access to the top-level URL, so its opt-in frame is same-origin.
-// Its script must be trusted just like a standard Turnstile integration;
-// this frame is not a security boundary. Do not grant other providers this permission.
+// Tianai/Tencent/GeeTest retain opaque-origin frames. Only the native
+// provider challenge is visible; the hosted wrapper is transparent.
 function frameDocument (challenge, nonce, language) {
   const local = challenge.type === 'tianai'
   const assetBase = local ? new URL(window.et.basePath + '/plus-tianai/tac/', window.location.origin).href : null
@@ -21,7 +21,7 @@ function frameDocument (challenge, nonce, language) {
     tianai: challenge.type === 'tianai' ? challenge.challenge : null,
     assetBase
   }).replace(/</g, '\\u003c')
-  return `<!doctype html><html><head><meta charset="utf-8">${localCsp}<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:14px system-ui;margin:8px;text-align:center}button{padding:9px 16px;cursor:pointer}</style></head><body><button id="start" disabled></button><p id="status" role="status"></p><script>
+  return `<!doctype html><html><head><meta charset="utf-8">${localCsp}<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;background:transparent}body{font:14px system-ui;text-align:center}#start,#status{display:none}#tac-root{display:flex;justify-content:center;padding:2px 0}</style></head><body><button id="start" disabled></button><p id="status" role="status"></p><script>
 const config = ${config};
 const start = document.getElementById('start');
 const status = document.getElementById('status');
@@ -72,8 +72,8 @@ script.onload = () => {
         send('proof', track);
       };
       const tac = new TAC(tacConfig, {logoUrl: null});
-      start.onclick = launch(() => { start.disabled = true; tac.init(); });
       ready();
+      launch(() => tac.init())();
     } else fail();
   } catch { fail(); }
 };
@@ -81,39 +81,52 @@ document.head.appendChild(script);
 </script></body></html>`
 }
 
-export default function CloudCaptcha ({ challenge, lang, onProof, onError, verified, refreshLabel, onRefresh }) {
+export default function CloudCaptcha ({ challenge, lang, disabled, onProof, onError, verified, refreshLabel, onRefresh }) {
   const frame = useRef(null)
   const nonce = useMemo(() => Array.from(window.crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(''), [challenge.id])
   const [failed, setFailed] = useState(false)
+  const [opened, setOpened] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const local = challenge.type === 'tianai'
   const handlers = useRef({ onProof, onError, onRefresh })
   handlers.current = { onProof, onError, onRefresh }
   useEffect(() => {
     setFailed(false)
+    setOpened(false)
     const receive = event => {
-      const expectedOrigin = ['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? window.location.origin : 'null'
-      if (event.source !== frame.current?.contentWindow || event.origin !== expectedOrigin || event.data?.nonce !== nonce) return
-      if (event.data.kind === 'refresh' && challenge.type === 'tianai') {
+      if (event.source !== frame.current?.contentWindow || event.origin !== 'null' || event.data?.nonce !== nonce) return
+      if (event.data.kind === 'refresh' && local) {
         handlers.current.onRefresh()
+      } else if (event.data.kind === 'ready') {
+        setLoading(false)
+      } else if (event.data.kind === 'cancel') {
+        setOpened(false)
       } else if (event.data.kind === 'error') {
+        setOpened(false)
         setFailed(true)
         handlers.current.onError(event.data.proof)
       } else if (event.data.kind === 'proof' && event.data.proof && typeof event.data.proof === 'object') {
+        setOpened(false)
         handlers.current.onProof(event.data.proof)
       }
     }
     window.addEventListener('message', receive)
     const expiry = window.setTimeout(() => {
-      if (frame.current) {
-        setFailed(true)
-        handlers.current.onError()
-      }
+      setOpened(false)
+      setFailed(true)
+      handlers.current.onError()
     }, 120000)
     return () => {
       window.clearTimeout(expiry)
       window.removeEventListener('message', receive)
     }
-  }, [nonce, challenge.type])
-  const local = challenge.type === 'tianai'
+  }, [nonce, local])
+  useEffect(() => {
+    if (!opened) return
+    const close = event => { if (event.key === 'Escape') setOpened(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [opened])
   const doc = useMemo(() => local ? frameDocument(challenge, nonce, lang) : undefined, [challenge, nonce, lang, local])
   const hosted = window.et.basePath + '/plus-captcha/frame.html'
   const initFrame = () => {
@@ -122,17 +135,24 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
       kind: 'plus-captcha-init',
       provider: challenge.type,
       id: challenge.captchaAppId || challenge.captchaId || challenge.sitekey,
-      action: challenge.action,
-      cdata: challenge.cdata,
       nonce,
-      language: lang
-    }, ['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? window.location.origin : '*')
+      language: lang,
+      autoLaunch: true
+    }, '*')
   }
+  if (failed) return <Button size='small' disabled={disabled} onClick={onRefresh}>{refreshLabel}</Button>
+  if (verified) return <span className='plus-captcha-complete' role='status'><CheckCircleOutlined /> {lang === 'zh' ? '验证完成' : 'Verification complete'}</span>
+  if (local) return <iframe className='plus-tianai-inline' ref={frame} title={lang === 'zh' ? '天爱验证码' : 'Tianai CAPTCHA'} sandbox='allow-scripts' srcDoc={doc} inert={disabled ? true : undefined} />
+  const name = challenge.type === 'tencent' ? (lang === 'zh' ? '腾讯云验证' : 'Tencent verification') : (lang === 'zh' ? '极验验证' : 'GeeTest verification')
   return (
     <>
-      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} src={local ? undefined : hosted} srcDoc={doc} onLoad={initFrame} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
-      {verified && <span role='status'>{lang === 'zh' ? '已取得验证数据，等待服务端核验' : 'Verification data ready; server verification pending'}</span>}
-      {failed && <Button block onClick={onRefresh}>{refreshLabel}</Button>}
+      <Button aria-label={name} icon={<SafetyOutlined />} disabled={disabled || opened} onClick={() => { setLoading(true); setOpened(true) }}>{name}</Button>
+      {opened && createPortal(
+        <div className='plus-captcha-overlay' role='dialog' aria-modal='true' aria-label={name}>
+          <iframe ref={frame} title={name} sandbox='allow-scripts allow-popups' src={hosted} onLoad={initFrame} />
+          {loading && <span className='plus-captcha-loading' role='status'>{lang === 'zh' ? '正在加载验证…' : 'Loading verification…'}</span>}
+          <Button className='plus-captcha-close' shape='circle' icon={<CloseOutlined />} aria-label={lang === 'zh' ? '关闭验证码' : 'Close CAPTCHA'} onClick={() => setOpened(false)} />
+        </div>, document.body)}
     </>
   )
 }

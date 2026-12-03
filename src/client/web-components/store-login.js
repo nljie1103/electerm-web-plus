@@ -44,7 +44,13 @@ export default Store => {
       if (res.status === 503) return 'emailUnavailable'
       if (res.status === 401) return 'incorrectPassword'
       if (res.status === 429) return 'tooManyAttempts'
-      if (!res.ok || !await store.getConstants()) return 'loginFailed'
+      if (!res.ok) return 'loginFailed'
+      if (window.__plusNativeCaptchaLoaded) {
+        // A full navigation ends the pre-login third-party SDK lifecycle.
+        window.location.reload()
+        return ''
+      }
+      if (!await store.getConstants()) return 'loginFailed'
       return ''
     } catch {
       return 'loginFailed'

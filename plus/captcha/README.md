@@ -2,7 +2,7 @@
 
 登录保护启用后，在环境变量或登录安全设置中选择验证码类型。默认保留原版行为。
 所有启用的验证码均须由服务端验证通过；供应商不可用、票据错误或重复使用时拒绝登录。
-天爱、腾讯和极验使用不具备同源权限的独立 iframe；Turnstile、hCaptcha 和 reCAPTCHA 使用同源 iframe，不构成安全隔离边界。
+天爱、腾讯和极验使用不具备同源权限的独立 iframe；Turnstile、hCaptcha 和 reCAPTCHA 在登录页及测试区直接使用官方原生组件，需信任供应商脚本，不构成安全隔离边界。
 商业服务申请与密钥获取见[商业验证码申请教程](COMMERCIAL.md)。
 
 | 提供商 | 配置字段 | 验证方式 |
@@ -37,8 +37,7 @@ Turnstile 配置 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY、TURNSTILE_HOSTNAME
 官方文档：https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 
 注意：Chromium 实测官方 Turnstile 脚本在 opaque-origin iframe 中读取顶层 URL 时
-抛出 SecurityError。仅在用户主动启用 Turnstile 时，使用允许同源的独立 iframe，
-该 iframe **不是安全隔离边界**，必须信任官方 Cloudflare 脚本，和常规官方接入一致。
+抛出 SecurityError。启用 Turnstile 后直接渲染官方组件，必须信任官方 Cloudflare 脚本，与常规官方接入一致。
 天爱、腾讯和极验的 opaque-origin 隔离保持不变。
 官方 dummy widget + Siteverify 测试可通过，但 dummy 响应不含真实 action/cdata；
 因此正式登录配置禁止使用 dummy keys，必须用真实凭据和部署域名验收。
@@ -68,7 +67,7 @@ ALTCHA 使用官方 widget 3.8.0 与 altcha-lib 2.10.0，完全本地部署，
 hCaptcha 使用官方组件与 Siteverify，配置 HCAPTCHA_SITE_KEY 和 HCAPTCHA_SECRET_KEY，
 密钥不返回浏览器。请使用真实站点密钥并在 hCaptcha 后台配置域名白名单。
 服务端校验时提交预期 sitekey，并拒绝错误、重复及过期票据。
-hCaptcha 与 Turnstile 的同源 iframe 不构成安全隔离边界。
+hCaptcha 与 Turnstile 直接渲染官方组件，不构成安全隔离边界。
 官方文档：https://docs.hcaptcha.com/ 。真实账户与域名需联调。
 
 旧基础 slider 类型及 node-puzzle、@napi-rs/canvas 已删除，不提供兼容迁移。
@@ -86,7 +85,7 @@ Google Cloud 项目启用 reCAPTCHA Enterprise API，建立真实网站 checkbox
 额度用尽、服务不可用、低分、缺失评分、重复票据均拒绝登录，不回退旧 SiteVerify。
 免费额度每月 10000 次评估（官方按组织累计），超额须开通结算；
 不启用结算时超额返回错误。注意新站评分可能需要调优。
-同源 iframe 不构成安全隔离边界；必须信任 Google 官方脚本。
+直接渲染官方组件不构成安全隔离边界；必须信任 Google 官方脚本。
 官方文档：https://docs.cloud.google.com/recaptcha/docs/create-assessment-website
 真实凭据与部署域名需完成上线验收。
 
@@ -132,3 +131,7 @@ Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure；后台操作只
 ## 登录 IP 白名单
 
 可选功能，默认关闭。可信白名单地址仅需密码，其余地址仍执行原验证码与二次验证策略。主机可信 IP 来源、反向代理与安全配置见[独立说明](../security/IP-WHITELIST.md)。
+
+## 验证码界面
+
+登录页直接展示字符图片、ALTCHA、天爱及嵌入式平台原生组件；腾讯、极验通过紧凑按钮唤起独立沙箱中的官方挑战。成功登录后若曾加载嵌入式商业 SDK，则重新加载页面，结束登录页脚本生命周期。后台独立测试仍需完成服务端核验。所有服务端校验、票据时限、组合策略、重放限制保持不变。

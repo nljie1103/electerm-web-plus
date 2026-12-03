@@ -277,7 +277,7 @@ export default auto(function Login ({ store }) {
                 </Space.Compact>
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
                 {captchaEnabled && (
-                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
