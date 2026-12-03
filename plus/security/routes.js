@@ -36,53 +36,103 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   })
   let lastMailTest = 0
   let testingMail = false
-  let captchaTest = null
-  let lastCaptchaTest = 0
+  // Separate provider cooldowns, plus a bounded aggregate budget. A test
+  // cannot interfere with login or another administrator browser's test.
+  const captchaTests = new Map()
+  const lastCaptchaTests = new Map()
+  const testRequests = []
+  let generatingTests = 0
   const cookieBinding = req => createHash('sha256').update(req.headers.cookie || '').digest('hex')
   const testPath = '/api/plus/security-settings/captcha-test'
+  const commercialFields = {
+    tencent: ['TENCENT_APP_ID', 'TENCENT_APP_SECRET', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY'],
+    geetest: ['GEETEST_ID', 'GEETEST_KEY'],
+    turnstile: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME'],
+    hcaptcha: ['HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET_KEY'],
+    recaptcha: ['RECAPTCHA_PROJECT_ID', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_API_KEY', 'RECAPTCHA_HOSTNAME'],
+    tianai: ['TIANAI_TOKEN']
+  }
+  const testError = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra })
+  const rateLimited = (res, milliseconds) => {
+    const seconds = Math.max(1, Math.ceil(milliseconds / 1000))
+    return testError(res.set('Retry-After', String(seconds)), 429, 'test-rate-limited', { retryAfter: seconds })
+  }
   app.post(testPath + '/challenge', auth.requireManagementSession, async (req, res) => {
-    if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
+    if (!bootstrapEnv || !req.is('application/json')) return testError(res, 415, 'invalid-test-request')
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['revision', 'provider'].includes(key)) ||
       !Number.isSafeInteger(body.revision) || body.revision < 0 ||
-      (body.provider !== undefined && !['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(body.provider))) return res.sendStatus(400)
-    if (Date.now() - lastCaptchaTest < 15000) return res.set('Retry-After', '15').sendStatus(429)
+      (body.provider !== undefined && !['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(body.provider))) return testError(res, 400, 'invalid-test-request')
+    const now = Date.now()
+    for (const [key, entry] of captchaTests) if (entry.expires <= now) captchaTests.delete(key)
+    while (testRequests.length && testRequests[0] <= now - 60000) testRequests.shift()
+    const binding = cookieBinding(req)
+    if (captchaTests.get(binding)?.generating || generatingTests >= 4) return rateLimited(res, 1000)
+    if (testRequests.length >= 30) return rateLimited(res, testRequests[0] + 60000 - now)
+    if (!captchaTests.has(binding) && captchaTests.size >= 64) return rateLimited(res, 2000)
     let store
-    let mfa
+    let effective
     try {
       store = openSecurityStore(directory)
       const saved = store.read()
-      if (saved.revision !== body.revision) return res.sendStatus(409)
-      const effective = { ...bootstrapEnv, ...saved.value }
-      if (body.provider) effective.CAPTCHA_TYPE = body.provider
-      if (!parseCaptchaTypes(effective.CAPTCHA_TYPE).length) return res.sendStatus(400)
+      if (saved.revision !== body.revision) return testError(res, 409, 'test-revision-conflict')
+      effective = { ...bootstrapEnv, ...saved.value }
+    } catch {
+      return testError(res, 503, 'test-storage-unavailable')
+    } finally { store?.close() }
+    if (body.provider) effective.CAPTCHA_TYPE = body.provider
+    // Independent CAPTCHA testing must not initialize unrelated MFA services.
+    effective.ENABLE_EMAIL_2FA = '0'
+    effective.ENABLE_TOTP = '0'
+    let types
+    try { types = parseCaptchaTypes(effective.CAPTCHA_TYPE) } catch { return testError(res, 400, 'test-config-invalid') }
+    if (!types.length) return testError(res, 400, 'test-no-provider')
+    // Single-provider and current-combination selections containing the same
+    // platform share the same cooldown, but different providers do not.
+    const cooldown = Math.max(0, ...types.map(type => (lastCaptchaTests.get(type) || 0) + 2000 - now))
+    if (cooldown > 0) return rateLimited(res, cooldown)
+    for (const type of types) lastCaptchaTests.set(type, now)
+    testRequests.push(now)
+    let mfa
+    try {
       mfa = createCaptchaTest(effective)
     } catch {
-      return res.sendStatus(503)
-    } finally { store?.close() }
-    lastCaptchaTest = Date.now()
-    captchaTest = { mfa, revision: body.revision, binding: cookieBinding(req), expires: Date.now() + 120000 }
-    try { await mfa.challenge(req, res) } catch { captchaTest = null; if (!res.headersSent) res.sendStatus(503) }
+      const missing = types.flatMap(type => commercialFields[type] || []).filter(key => !String(effective[key] || '').trim())
+      return testError(res, 400, missing.length ? 'test-config-missing' : 'test-config-invalid', { ...(missing.length ? { fields: missing } : {}) })
+    }
+    const entry = { mfa, revision: body.revision, binding, expires: now + 120000, generating: true }
+    captchaTests.set(binding, entry)
+    generatingTests++
+    try {
+      await mfa.challenge(req, res)
+    } catch {
+      if (!res.headersSent) testError(res, 503, 'test-provider-unavailable')
+    } finally {
+      generatingTests--
+      entry.generating = false
+      if (captchaTests.get(binding) === entry && res.statusCode !== 200) captchaTests.delete(binding)
+    }
   })
   app.post(testPath + '/verify', auth.requireManagementSession, async (req, res) => {
-    if (!req.is('application/json')) return res.sendStatus(415)
+    if (!req.is('application/json')) return testError(res, 415, 'invalid-test-request')
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3 ||
       !Object.hasOwn(body, 'captchaId') || !Object.hasOwn(body, 'captchaAnswer') ||
-      !Number.isSafeInteger(body.revision)) return res.sendStatus(400)
-    const entry = captchaTest
-    if (!entry || entry.binding !== cookieBinding(req) || entry.expires <= Date.now() || entry.revision !== body.revision) return res.sendStatus(409)
+      !Number.isSafeInteger(body.revision)) return testError(res, 400, 'invalid-test-request')
+    const binding = cookieBinding(req)
+    const entry = captchaTests.get(binding)
+    if (!entry || entry.generating || entry.expires <= Date.now() || entry.revision !== body.revision) return testError(res, 409, 'test-expired')
     // Consume before asynchronous verification; a test never creates a login session.
-    captchaTest = null
+    captchaTests.delete(binding)
     let store
     try {
       store = openSecurityStore(directory)
-      if (store.read().revision !== entry.revision) return res.sendStatus(409)
-    } catch { return res.sendStatus(503) } finally { store?.close() }
+      if (store.read().revision !== entry.revision) return testError(res, 409, 'test-revision-conflict')
+    } catch { return testError(res, 503, 'test-storage-unavailable') } finally { store?.close() }
     try {
-      if (await entry.mfa.verifyCaptcha(req, Date.now()) !== true) return res.sendStatus(401)
+      if (await entry.mfa.verifyCaptcha(req, Date.now()) !== true) return testError(res, 401, 'test-proof-rejected')
       res.json({ verified: true, revision: entry.revision })
-    } catch { res.sendStatus(503) }
+    } catch { testError(res, 503, 'test-provider-unavailable') }
   })
   app.get('/api/plus/security-settings', auth.requireManagementSession, (req, res) => {
     let store
@@ -190,7 +240,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       if (activatePolicy) {
         activatePolicy(effectivePolicy, revision, prepared, req)
         runningRevision = revision
-        captchaTest = null
+        captchaTests.clear()
       }
       enrollment.clear()
       if (emailVerified) {

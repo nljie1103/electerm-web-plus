@@ -19,12 +19,13 @@ export default function SecuritySettings () {
   const [auditEntries, setAuditEntries] = useState(null)
   const [captchaTest, setCaptchaTest] = useState(null)
   const [testProvider, setTestProvider] = useState('')
+  const [testMessage, setTestMessage] = useState(null)
   const [captchaProof, setCaptchaProof] = useState({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
   const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof({}) }
-  const clearDraft = () => { setEmailEnrollment(null); setEmailProof(''); setChooseMfa(false); setRevealed(null); setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
+  const clearDraft = () => { setTestMessage(null); setEmailEnrollment(null); setEmailProof(''); setChooseMfa(false); setRevealed(null); setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
     try {
@@ -270,24 +271,62 @@ export default function SecuritySettings () {
     if (!response.ok) throw new Error('audit')
     setAuditEntries((await response.json()).entries)
   })
+  const captchaTestFailure = async (response, verifying = false) => {
+    const detail = await response.json().catch(() => null)
+    const seconds = Math.max(1, Math.min(60, Number(detail?.retryAfter || response.headers.get('Retry-After')) || 2))
+    const errors = {
+      'test-rate-limited': t('Testing too quickly. Retry in ' + seconds + ' seconds.', '测试过于频繁，请等待 ' + seconds + ' 秒再试。'),
+      'test-config-missing': t('Missing required settings: ', '缺少必填配置：') + (Array.isArray(detail?.fields)
+        ? detail.fields.map(key => {
+          const field = Object.values(providerFields).flat().find(([id]) => id === key)
+          return field ? t(field[1], field[2]) : key === 'TIANAI_TOKEN' ? t('Tianai shared service key', '天爱服务共享密钥') : ''
+        }).filter(Boolean).join('、')
+        : ''),
+      'test-config-invalid': t('Saved provider configuration has an invalid format. Check the provider fields.', '已保存的平台配置格式不合法，请检查对应字段。'),
+      'test-no-provider': t('Choose a CAPTCHA provider to test.', '请先选择一个要测试的验证码平台。'),
+      'test-revision-conflict': t('Settings have changed. Refresh the settings and retry.', '配置版本已变化，请刷新配置后重新测试。'),
+      'test-expired': t('Test challenge expired or was already used. Start a new test.', '测试验证码已过期或已使用，请重新测试。'),
+      'test-storage-unavailable': t('Unable to read saved security settings.', '服务端无法读取已保存的安全配置。'),
+      'test-provider-unavailable': t('The server could not initialize or contact the CAPTCHA provider.', '服务端无法初始化或连接验证码平台。'),
+      'test-proof-rejected': t('Server verification failed. Check the challenge, keys, domain and network.', '服务端核验失败，请检查验证码、密钥、域名和网络。')
+    }
+    const fallback = response.status === 429
+      ? errors['test-rate-limited']
+      : response.status === 401
+        ? t('Your administrator session is no longer valid.', '管理员登录会话已失效，请正常登录。')
+        : response.status === 403
+          ? t('Request denied. Check the access origin.', '请求被拒绝，请检查访问域名。')
+          : response.status === 409
+            ? errors['test-revision-conflict']
+            : response.status === 503
+              ? errors['test-provider-unavailable']
+              : t('CAPTCHA test request failed (HTTP ' + response.status + ').', '验证码测试请求失败（HTTP ' + response.status + '）。')
+    setTestMessage({ type: 'error', text: errors[detail?.error] || (verifying && response.status === 401 ? errors['test-proof-rejected'] : fallback) })
+  }
   const beginCaptchaTest = () => run(async () => {
     clearCaptchaTest()
-    const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision, ...(testProvider ? { provider: testProvider } : {}) })
-    if (!response.ok) {
-      setMessage({ type: 'error', text: t('CAPTCHA test unavailable. Check saved provider settings or retry later.', '验证码测试不可用，请检查已保存的平台配置或稍后重试。') })
-      return
+    setTestMessage(null)
+    try {
+      const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision, ...(testProvider ? { provider: testProvider } : {}) })
+      if (!response.ok) return captchaTestFailure(response)
+      const challenge = await response.json()
+      setCaptchaTest({ ...challenge, revision: data.revision })
+    } catch {
+      setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
     }
-    const challenge = await response.json()
-    setCaptchaTest({ ...challenge, revision: data.revision })
   })
   const verifyCaptchaTest = () => run(async () => {
     const challenge = captchaTest
     const proof = captchaProof
     clearCaptchaTest()
-    const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
-    setMessage(response.ok
-      ? { type: 'success', text: t('Provider server verified the CAPTCHA. Current configuration tested.', '提供商服务端验证通过，已测试当前配置。') }
-      : { type: 'error', text: t('Provider verification failed. Check provider credentials and network.', '提供商验证失败，请检查平台密钥及网络。') })
+    setTestMessage(null)
+    try {
+      const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
+      if (!response.ok) return captchaTestFailure(response, true)
+      setTestMessage({ type: 'success', text: t('Provider server verified the CAPTCHA. Current configuration tested.', '提供商服务端验证通过，已测试当前配置。') })
+    } catch {
+      setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
+    }
   })
   const captchaTestError = code => {
     clearCaptchaTest()
@@ -297,7 +336,7 @@ export default function SecuritySettings () {
       'rate-limited': t('Provider rate limited. Retry later.', '验证码平台限流，请稍后再试。'),
       'challenge-error': t('Provider challenge failed. Check the platform configuration.', '验证码挑战加载失败，请检查平台配置。')
     }
-    setMessage({ type: 'error', text: errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
+    setTestMessage({ type: 'error', text: errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
   }
   const testMail = () => run(async () => {
     if (!window.confirm(t('Send a test message to the saved recipient?', '向已保存的收件地址发送测试邮件？'))) return
@@ -408,13 +447,14 @@ export default function SecuritySettings () {
                 />
                 <p className='plus-security-muted'>{t('Configured means values are present, not that verification succeeded. Host environment secrets remain hidden.', '字段齐全仅表示已填写，不代表验证成功。启动环境中的密钥不通过网页显示。')}</p>
                 <Space wrap>
-                  <Select aria-label={t('Provider to test', '测试验证码平台')} value={testProvider} disabled={busy || !!captchaTest} style={{ minWidth: 210 }} onChange={setTestProvider} options={[{ value: '', label: t('Current login combination', '当前登录组合') }, ...providers.map(([value, en, cn]) => ({ value, label: t(en, cn) }))]} />
+                  <Select aria-label={t('Provider to test', '测试验证码平台')} value={testProvider} disabled={busy || !!captchaTest} style={{ minWidth: 210 }} onChange={value => { setTestProvider(value); setTestMessage(null) }} options={[{ value: '', label: t('Current login combination', '当前登录组合') }, ...providers.map(([value, en, cn]) => ({ value, label: t(en, cn) }))]} />
                   <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
                 </Space>
+                {testMessage && <Alert type={testMessage.type} message={testMessage.text} showIcon />}
                 {captchaTest && (
                   <div className='plus-security-subsection plus-security-captcha-test'>
                     <Alert type='info' message={t('Complete the challenge and test server verification.', '完成验证码后测试服务端验证，不改变当前登录策略。')} />
-                    <CaptchaGroup test key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
+                    <CaptchaGroup test key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={beginCaptchaTest} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
                     <Space wrap>
                       <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
                       <Button disabled={busy} onClick={clearCaptchaTest}>{t('Cancel test', '取消测试')}</Button>
