@@ -1,10 +1,13 @@
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
+import { sendSmtpTest } from './smtp.js'
 import { openSecurityStore } from './store.js'
 
 // Settings are staged for restart; never mutate the running authentication policy.
-export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv) {
+export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest } = {}) {
   if (!env.PLUS_SECURITY_DIR || env.PLUS_SECURITY_RECOVERY === '1' || runningRevision === null) return
   const directory = env.PLUS_SECURITY_DIR
+  let lastMailTest = 0
+  let testingMail = false
   app.get('/api/plus/security-settings', auth.requireManagementSession, (req, res) => {
     let store
     try {
@@ -47,6 +50,35 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   }
+  app.post('/api/plus/security-settings/smtp-test', auth.requireFreshManagementSession, async (req, res) => {
+    if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
+      !Number.isSafeInteger(body.revision) || body.revision < 0) return res.sendStatus(400)
+    if (testingMail || Date.now() - lastMailTest < 60000) return res.set('Retry-After', '60').sendStatus(429)
+    let store
+    let effective
+    try {
+      store = openSecurityStore(directory)
+      const saved = store.read()
+      if (saved.revision !== body.revision) return res.sendStatus(409)
+      effective = { ...bootstrapEnv, ...saved.value }
+    } catch {
+      return res.sendStatus(503)
+    } finally {
+      store?.close()
+    }
+    testingMail = true
+    lastMailTest = Date.now()
+    try {
+      await testEmail(effective)
+      res.json({ accepted: true, revision: body.revision })
+    } catch {
+      res.sendStatus(503)
+    } finally {
+      testingMail = false
+    }
+  })
   app.post('/api/plus/security-settings/recovery-codes', auth.requireFreshManagementSession, (req, res) => {
     if (!req.is('application/json')) return res.sendStatus(415)
     if (!['1', 'true'].includes(env.ENABLE_TOTP) || !env.TOTP_SECRET) return res.sendStatus(409)

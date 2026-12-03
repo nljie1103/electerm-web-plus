@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto'
-import nodemailer from 'nodemailer'
+import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
 import { createGeeTest, createTencent } from '../../../plus/captcha/cloud.js'
@@ -53,31 +53,10 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
   const authenticator = totp ? createTotp(env.TOTP_SECRET) : null
   let mail = sendEmail
   if (email) {
-    if (!env.SMTP_HOST || !env.AUTH_EMAIL || !env.SMTP_FROM) throw new Error('Email MFA requires SMTP_HOST, AUTH_EMAIL and SMTP_FROM')
-    if (!/^[^\s,@<>]+@[^\s,@<>]+$/.test(env.AUTH_EMAIL)) throw new Error('AUTH_EMAIL must be a single email address')
-    if (!!env.SMTP_USER !== !!env.SMTP_PASS) throw new Error('SMTP_USER and SMTP_PASS must be set together')
-    const port = Number(env.SMTP_PORT || 587)
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid SMTP_PORT')
-    const secure = port === 465
+    smtpOptions(env)
     if (!mail) {
-      const transport = nodemailer.createTransport({
-        host: env.SMTP_HOST,
-        port,
-        secure,
-        requireTLS: !secure,
-        auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        disableFileAccess: true,
-        disableUrlAccess: true
-      })
-      mail = code => transport.sendMail({
-        from: env.SMTP_FROM,
-        to: env.AUTH_EMAIL,
-        subject: 'Electerm Web sign-in code',
-        text: 'Your sign-in code: ' + code + '. It expires in 5 minutes.'
-      })
+      const send = createMailer(env)
+      mail = code => send('Electerm Web sign-in code', 'Your sign-in code: ' + code + '. It expires in 5 minutes.')
     }
   }
   const captchas = new Map()

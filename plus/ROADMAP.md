@@ -189,3 +189,12 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   HTTP/SQLite integration test verifies replay rejection, email factor,
   one-time display, revocation and restore behavior. Focused 55/55 passed;
   changed-file lint passed. Browser and production build not yet validated.
+
+- Added authenticated saved-revision SMTP test endpoint and native dialog
+  action. Reuses the production Nodemailer transport settings (TLS required,
+  fixed configured recipient, file/URL access disabled, timeout limits).
+  Fresh full login, revision check and one test/minute with one in-flight
+  send. Transport acceptance is not delivery confirmation; verify receipt
+  before restart. Unit/HTTP tests use a mock transport and no live credentials.
+  Focused 57/57 passed, changed-file lint passed. Per-user email enrollment
+  remains blocked on end-to-end multi-user identity integration.

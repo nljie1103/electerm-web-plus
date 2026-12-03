@@ -105,6 +105,15 @@ export default function SecuritySettings () {
     await load()
     setMessage({ type: 'success', text: t('Saved. Restart the server to apply changes.', '已保存，重启服务后生效。') })
   })
+  const testMail = () => run(async () => {
+    if (!window.confirm(t('Send a test message to the saved recipient? This consumes fresh sign-in authorization.', '向已保存的收件地址发送测试邮件？此操作消耗一次重新登录授权。'))) return
+    const response = await request(url + '/smtp-test', 'POST', { revision: data.revision })
+    if (!response.ok) {
+      setMessage({ type: 'error', text: t('SMTP test failed. Check settings, revision and fresh sign-in.', 'SMTP 测试失败，请检查配置、版本及重新登录状态。') })
+      return
+    }
+    setMessage({ type: 'success', text: t('SMTP accepted the message. Confirm it arrived before restarting.', 'SMTP 已接受邮件，请确认实际收到后再重启。') })
+  })
   const generateRecovery = () => run(async () => {
     if (!window.confirm(t('Replace all recovery codes? Existing codes stop working.', '生成新恢复码？现有恢复码将立即失效。'))) return
     setRecoveryCodes([])
@@ -175,6 +184,7 @@ export default function SecuritySettings () {
           <Space wrap>
             <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
             <Button onClick={() => { clearDraft(); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
+            <Button disabled={busy || !data || Object.keys(patch).length > 0} onClick={testMail}>{t('Test saved SMTP', '测试已保存 SMTP')}</Button>
             <Button type='primary' disabled={busy || !data || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
             <Button
               danger disabled={busy || !data?.hasPrevious} onClick={() => {
