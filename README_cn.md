@@ -225,7 +225,7 @@ Docker 环境变量）启用下列功能，默认均关闭，不依赖第三方�
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `CAPTCHA_TYPE` | `none`（默认）或逗号分隔组合 `altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
+| `CAPTCHA_TYPE` | `none`（默认）或逗号分隔组合 `image,altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
 | `ENABLE_EMAIL_2FA` | `1` 启用邮箱验证码 |
 | `SMTP_HOST`、`SMTP_PORT` | SMTP 服务器及端口（默认 587，强制 STARTTLS；465 使用 TLS） |
 | `SMTP_USER`、`SMTP_PASS` | SMTP 认证信息（如有需要） |
@@ -246,5 +246,5 @@ Docker 环境变量）启用下列功能，默认均关闭，不依赖第三方�
 请妥善保管 SMTP 凭据和 TOTP 密钥，不要提交到代码仓库。
 
 TOTP 使用 [OTPAuth](https://github.com/hectorm/otpauth)，自主托管工作量证明使用
-[ALTCHA](https://github.com/altcha-org/altcha)（均为 MIT）。不再支持旧字符及基础滑块验证码。
+[ALTCHA](https://github.com/altcha-org/altcha)（均为 MIT）。字符验证码使用 captcha-canvas 3.4.0 与 Skia Canvas 4.0.2；不再支持旧基础滑块验证码。
 详见[验证码配置](plus/captcha/README.md)。

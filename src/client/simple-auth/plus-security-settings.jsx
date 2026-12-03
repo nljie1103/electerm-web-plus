@@ -209,7 +209,7 @@ export default function SecuritySettings () {
               <div style={{ width: '100%' }}>
                 <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
                 <Select
-                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].map(value => ({ value, label: value }))} onChange={values => {
+                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].map(value => ({ value, label: value === 'image' ? t('Character CAPTCHA', '字符验证码') : value }))} onChange={values => {
                     setPatch(previous => {
                       const next = { ...previous, CAPTCHA_TYPE: values.join(',') || 'none' }
                       if (!values.includes('tianai') && next.TIANAI_TYPE === '') delete next.TIANAI_TYPE

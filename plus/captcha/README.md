@@ -70,8 +70,8 @@ hCaptcha 使用官方组件与 Siteverify，配置 HCAPTCHA_SITE_KEY 和 HCAPTCH
 hCaptcha 与 Turnstile 的同源 iframe 不构成安全隔离边界。
 官方文档：https://docs.hcaptcha.com/ 。真实账户与域名需联调。
 
-旧 image、slider 类型及其三个依赖已删除，不提供兼容迁移。
-旧配置包含已删除类型时启动失败；新安装使用新类型或明确选择 none。
+旧基础 slider 类型及 node-puzzle、@napi-rs/canvas 已删除，不提供兼容迁移。
+image 类型采用下述新绘图引擎，默认仍为 none。
 
 ## Google reCAPTCHA
 
@@ -88,3 +88,15 @@ Google Cloud 项目启用 reCAPTCHA Enterprise API，建立真实网站 checkbox
 同源 iframe 不构成安全隔离边界；必须信任 Google 官方脚本。
 官方文档：https://docs.cloud.google.com/recaptcha/docs/create-assessment-website
 真实凭据与部署域名需完成上线验收。
+
+
+## 轻量本地字符验证码
+
+CAPTCHA_TYPE=image 启用五位字母数字 PNG，大小写不敏感，排除 I、O、0、1。
+使用 captcha-canvas 3.4.0 和固定 skia-canvas 4.0.2，npm override 阻止解析到旧 3.x。
+服务端用 crypto.randomInt 生成答案，只传输固定 200×64 的 PNG；
+不接受外部图片、字体、URL 或用户绘制参数。复用一次性、120 秒、来源绑定、
+生成限流与并发限制。渲染失败返回 503，不绕过验证。
+可与其他提供商组合；这只是基础防护，不能替代强密码、TOTP 或商业风控。
+需要对应平台的 @skia-canvas 二进制可选依赖和可用系统字体；
+目前实际验证 Linux x64 glibc，其他平台需验收。

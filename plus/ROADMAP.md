@@ -282,3 +282,15 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   Actual Google credentials and deployment domain/browser acceptance remain
   pending; same-origin widget frame is a trust decision, not isolation.
   No additional CAPTCHA providers planned.
+
+- v6.0.6-plus.29: restore one optional lightweight local character CAPTCHA
+  per user request, with exact captcha-canvas 3.4.0 and skia-canvas 4.0.2
+  override (no legacy 3.x engine or old slider dependencies). Server
+  generates five random unambiguous characters, returns bounded 200x64
+  PNG, verifies case-insensitively and consumes the existing origin/peer
+  bound two-minute challenge. Enabled only when selected, combines with
+  all seven existing providers; no external image/font/URL input.
+  Node 22 and Node 24 targeted tests 80/80, production build passed.
+  npm audit still reports the seven pre-existing findings and none for
+  the new rendering packages. Linux x64 glibc tested; browser interaction,
+  ARM64/musl deployment and long-running stress acceptance remain pending.

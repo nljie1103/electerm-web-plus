@@ -39,7 +39,7 @@ test('Turnstile verifies only official Siteverify success for expected hostname 
 
 test('combined policy rejects duplicates unknown types and mixed none; secret remains redacted', t => {
   assert.deepEqual(parseCaptchaTypes('altcha,turnstile'), ['altcha', 'turnstile'])
-  for (const bad of ['none,altcha', 'altcha,altcha', 'altcha,unknown', 'altcha,', 'altcha, hcaptcha', 'image', 'slider']) assert.throws(() => parseCaptchaTypes(bad), /Invalid/)
+  for (const bad of ['none,altcha', 'altcha,altcha', 'altcha,unknown', 'altcha,', 'altcha, hcaptcha', 'image,image', 'slider']) assert.throws(() => parseCaptchaTypes(bad), /Invalid/)
   assert.throws(() => createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'altcha,turnstile' }), /Invalid Turnstile/)
   const dir = mkdtempSync(join(tmpdir(), 'plus-combined-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

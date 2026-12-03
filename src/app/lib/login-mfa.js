@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto'
 import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
+import { generateCharacterCaptcha, verifyCharacterCaptcha } from '../../../plus/captcha/character.js'
 import { createAltcha } from '../../../plus/captcha/altcha.js'
 import { createRecaptcha } from '../../../plus/captcha/recaptcha.js'
 import { createHCaptcha } from '../../../plus/captcha/hcaptcha.js'
@@ -37,7 +38,7 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
+export function createLoginMfa (env, { characterFactory = generateCharacterCaptcha, altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
   const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
   const tianaiTypes = parseTianaiTypes(env.TIANAI_TYPE || 'SLIDER')
   const tianaiMode = parseTianaiMode(env.TIANAI_MODE)
@@ -112,10 +113,12 @@ export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider,
           ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
           : cloudTypes.has(provider)
             ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
-            : await (async () => {
-              const challenge = await altcha.generate()
-              return { answer: challenge, publicData: { type: provider, challenge } }
-            })()
+            : provider === 'image'
+              ? await characterFactory()
+              : await (async () => {
+                const challenge = await altcha.generate()
+                return { answer: challenge, publicData: { type: provider, challenge } }
+              })()
         answers[key] = answer
         parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
       }
@@ -138,6 +141,9 @@ export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider,
     if (required.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
       Object.keys(value).length !== required.length || !required.every(p => Object.hasOwn(value, p.key)))) return false
     // The configured list, never the browser, determines every required check.
+    for (const { key } of required.filter(p => p.provider === 'image')) {
+      if (!verifyCharacterCaptcha(entry.answers[key], required.length === 1 ? value : value[key])) return false
+    }
     // Verify local proof-of-work against the server's original challenge first.
     for (const { key } of required.filter(p => p.provider === 'altcha')) {
       if (cloudVerifications >= 4) return false

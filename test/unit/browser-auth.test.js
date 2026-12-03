@@ -7,6 +7,7 @@ import expressWs from 'express-ws'
 import WebSocket from 'ws'
 import pug from 'pug'
 import { createBrowserAuth } from '../../src/app/lib/browser-auth.js'
+import { generateCharacterCaptcha } from '../../plus/captcha/character.js'
 import { solveChallenge } from 'altcha-lib'
 import { deriveKey } from 'altcha-lib/algorithms/pbkdf2'
 import { TOTP, Secret } from 'otpauth'
@@ -180,8 +181,34 @@ test('TOTP matches RFC 6238 SHA-1 test vector (six digits)', () => {
   assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: 'unknown' }), /CAPTCHA_TYPE/)
 })
 
+test('real character PNG and server-held answer are mandatory for login', async t => {
+  let answer
+  const f = await fixture(t, {
+    mfaOptions: {
+      characterFactory: async () => {
+        const result = await generateCharacterCaptcha()
+        answer = result.answer
+        return result
+      }
+    }
+  }, { CAPTCHA_TYPE: 'image' })
+  assert.equal((await f.post('/login', { password: '1' })).status, 401)
+  const response = await f.post('/login-captcha', {})
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const c = await response.json()
+  assert.match(c.image, /^data:image\/png;base64,/)
+  assert.equal(c.answer, undefined)
+  const body = { password: '1', captchaId: c.id, captchaAnswer: answer.toLowerCase() }
+  assert.equal((await f.post('/login', body, { origin: 'https://other.example' })).status, 403)
+  const success = await f.post('/login', body)
+  assert.equal(success.status, 200)
+  assert.equal(await f.status(success.headers.get('set-cookie').split(';')[0]), 200)
+  assert.equal((await f.post('/login', body)).status, 401)
+})
+
 test('retired CAPTCHA types fail closed at startup', () => {
-  for (const type of ['image', 'slider', 'image,altcha']) assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: type }), /CAPTCHA_TYPE/)
+  for (const type of ['slider', 'image,slider', 'image,image']) assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: type }), /CAPTCHA_TYPE/)
 })
 
 const mockAltcha = { generate: async () => ({ signature: 'fixture' }), verify: async (challenge, proof) => proof?.payload === 'fixture' }

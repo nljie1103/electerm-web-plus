@@ -53,7 +53,7 @@ test('reCAPTCHA startup validation and new combined policy', () => {
     assert.throws(() => createRecaptcha({ ...config, ...patch }), /Invalid reCAPTCHA/)
   }
   assert.throws(() => createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'recaptcha' }), /Invalid reCAPTCHA/)
-  assert.deepEqual(parseCaptchaTypes('altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha'), ['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'])
+  assert.deepEqual(parseCaptchaTypes('image,altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha'), ['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'])
 })
 
 test('reCAPTCHA challenge is bound to login and consumed once', async () => {

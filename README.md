@@ -229,7 +229,7 @@ off; no third-party CAPTCHA service or API key is required.
 
 | Variable | Value / purpose |
 | --- | --- |
-| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
+| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `image,altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
 | `ENABLE_EMAIL_2FA` | `1` to require an emailed code |
 | `SMTP_HOST`, `SMTP_PORT` | SMTP server, port (default 587, STARTTLS required; 465 uses TLS) |
 | `SMTP_USER`, `SMTP_PASS` | SMTP credentials, if required |
@@ -255,5 +255,5 @@ configuration and restart. Email cannot be sent without a working TLS-enabled
 SMTP server. ALTCHA is local; commercial providers require their respective service credentials.
 
 Implementation uses [OTPAuth](https://github.com/hectorm/otpauth) and
-[ALTCHA](https://github.com/altcha-org/altcha) (MIT). Removed character and
-basic slider renderers are not supported. See [CAPTCHA configuration](plus/captcha/README.md).
+[ALTCHA](https://github.com/altcha-org/altcha) (MIT). Character CAPTCHA uses captcha-canvas 3.4.0 with Skia Canvas 4.0.2;
+the retired basic slider is not supported. See [CAPTCHA configuration](plus/captcha/README.md).
