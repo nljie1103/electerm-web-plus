@@ -1,5 +1,6 @@
 import express from 'express'
-import { dbAction } from '../db/index.js'
+import { dbAction, memberBookmarkWrite, memberBookmarkWriteAvailable } from '../db/index.js'
+import { mountMemberRuntime } from '../../../plus/auth/member-runtime.js'
 import { mountAccountManagement } from '../../../plus/auth/management.js'
 import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
@@ -13,6 +14,7 @@ import { applyExtensions } from '../lib/extensions.js'
 import morgan from 'morgan'
 import {
   basePath,
+  packInfo,
   isDev,
   cwd
 } from '../common/runtime-constants.js'
@@ -61,9 +63,12 @@ export async function createApp () {
   // parse application/json
   const parseJson = express.json()
   const parseCaptchaJson = express.json({ limit: '384kb' })
+  const parseMemberUpload = express.json({ limit: '1400kb' })
   app.use((req, res, next) => {
     const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/login-captcha/verify', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
-    return (isCaptchaSubmission ? parseCaptchaJson : parseJson)(req, res, next)
+    const isMemberUpload = req.method === 'POST' && req.path === '/api/plus/member/sftp/upload'
+    const isMemberCaptcha = req.method === 'POST' && ['/api/plus/member/login', '/api/plus/member/captcha/verify'].includes(req.path)
+    return (isMemberUpload ? parseMemberUpload : (isCaptchaSubmission || isMemberCaptcha) ? parseCaptchaJson : parseJson)(req, res, next)
   })
 
   app.use(morgan(
@@ -94,10 +99,22 @@ export async function createApp () {
       }
       runningRevision = revision
       activate(req)
+      memberRuntime?.invalidate()
     }
   })
-  // Preparation only: new accounts have no upstream login or RPC access.
-  mountAccountManagement(app, auth, recoveryDirectory, dbAction)
+  // Members use the restricted application, never upstream admin RPC.
+  const accountStore = mountAccountManagement(app, auth, recoveryDirectory, dbAction, () => memberRuntime?.enabled() === true)
+  const memberRuntime = mountMemberRuntime(app, auth, recoveryDirectory, accountStore, dbAction, process.env, basePath, { bookmarkWrite: memberBookmarkWrite, bookmarkWriteAvailable: memberBookmarkWriteAvailable })
+  app.use((req, res, next) => {
+    res.locals.memberModeEnabled = memberRuntime?.enabled() === true
+    next()
+  })
+  app.get('/member', (req, res) => {
+    if (!memberRuntime?.enabled()) return res.sendStatus(404)
+    res.set('Cache-Control', 'no-store')
+    if (auth.hasAdminSession(req)) return res.status(409).type('text/plain').send('请退出管理员账户，或在无痕窗口打开普通用户登录。 / Sign out of the administrator account or open member sign-in in a private browser window.')
+    res.render('member', { isDev, basePath, version: packInfo.version })
+  })
   httpRoutes(app, auth)
   wsRoutes(app, auth)
   // Widget stylesheets are applied in the renderer, so a widget's css has to

@@ -1,0 +1,24 @@
+doctype html
+html
+  head
+    meta(charset='UTF-8')
+    meta(name='viewport', content='width=device-width, initial-scale=1')
+    title electerm-web · User workspace
+    - if (!isDev)
+      link(rel='stylesheet', href=basePath + '/css/style-' + version + '.css')
+  body
+    #member-root
+    script.
+      window.et = { basePath: !{JSON.stringify(basePath).replace(/</g, '\\u003c')} };
+      window.et.url = path => window.et.basePath + path;
+    - if (isDev)
+      script(type='module').
+        import RefreshRuntime from '#{basePath}/@react-refresh'
+        RefreshRuntime.injectIntoGlobalHook(window)
+        window.$RefreshReg$ = () => {}
+        window.$RefreshSig$ = () => (type) => type
+        window.__vite_plugin_react_preamble_installed__ = true
+      script(src=basePath + '/@vite/client', type='module')
+      script(src=basePath + '/src/client/entry-web/member.jsx', type='module')
+    - else
+      script(src=basePath + '/js/member-' + version + '.js', type='module')

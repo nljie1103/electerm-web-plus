@@ -1,0 +1,185 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import express from 'express'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { TOTP, Secret } from 'otpauth'
+import { createBrowserAuth } from '../../src/app/lib/browser-auth.js'
+import { mountAccountManagement } from '../auth/management.js'
+import { mountMemberRuntime } from '../auth/member-runtime.js'
+import { bookmarkResourceId } from '../auth/bookmark-management.js'
+import { versionBookmarkWrite } from '../auth/bookmark-revision.js'
+import { openMemberFactors } from '../auth/member-factors.js'
+
+test('member application uses independent login, real ACLs, scoped cookies, TOTP and mode revocation', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'plus-member-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const app = express()
+  app.use(express.json())
+  const env = { ENABLE_AUTH: '1', HOST: '127.0.0.1', CAPTCHA_TYPE: 'image' }
+  const adminAuth = createBrowserAuth({ ...env, CAPTCHA_TYPE: 'none', SERVER_PASS: 'fixture-admin-password' }, '')
+  app.post('/api/login', adminAuth.login)
+  app.get('/api/legacy-admin', adminAuth.requireSession, (req, res) => res.json({ admin: true }))
+  const bookmarks = [
+    { _id: 'one', host: 'one.example.test', username: 'fixture', type: 'ssh', password: 'fixture-bookmark-password' },
+    { _id: 'two', host: 'two.example.test', username: 'fixture', type: 'ssh', privateKey: 'fixture-bookmark-private-key' }
+  ]
+  const dbAction = async (table, op, query) => {
+    const rows = table === 'bookmarks' ? bookmarks : [{ _id: 'group', title: 'Group', bookmarkIds: ['one', 'two'], bookmarkGroupIds: [] }]
+    return op === 'findOne' ? rows.find(row => row._id === query._id) : rows
+  }
+  const accountStore = mountAccountManagement(app, adminAuth, root, dbAction)
+  let closed = 0
+  // Pure transport double. All auth, storage, role enforcement and HTTP are real.
+  const runtimeFactory = ({ sessions }) => {
+    const connections = new Map()
+    return {
+      async open (request) {
+        const { sessionId, origin, resourceId, onClose, onData } = request
+        if (!await sessions.allowed(sessionId, origin, 'resource:connect', resourceId) || !await sessions.allowed(sessionId, origin, 'terminal:input', resourceId)) throw new Error('Denied')
+        const id = 'fixture-' + connections.size
+        const close = () => { connections.delete(id); closed++; onClose() }
+        if (!await sessions.attach(sessionId, origin, resourceId, id, close)) throw new Error('Denied')
+        connections.set(id, { close, onData, sessionId, origin })
+        onData(Buffer.from('fixture-output'))
+        return id
+      },
+      active: async (sid, origin, id) => sessions.authorizeHandle(sid, origin, id, 'terminal:input', false),
+      async input (sid, origin, id, data) {
+        if (!await sessions.authorizeHandle(sid, origin, id, 'terminal:input')) return false
+        connections.get(id).onData(Buffer.from(data))
+        return true
+      },
+      async resize (sid, origin, id) { return sessions.authorizeHandle(sid, origin, id, 'terminal:input') },
+      disconnect: (sid, origin, id) => sessions.detach(sid, origin, id),
+      async fileOperation (sid, origin, id, action) {
+        if (!await sessions.authorizeHandle(sid, origin, id, action)) throw new Error('Denied')
+        return [{ name: 'fixture.txt' }]
+      },
+      closeAll () { for (const row of connections.values()) row.close() }
+    }
+  }
+  const member = mountMemberRuntime(app, adminAuth, root, accountStore, dbAction, env, '', {
+    runtimeFactory,
+    mfaOptions: { characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }) }
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { member.invalidate(); server.close() })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const memberPath = '/api/plus/member'
+  const adminPath = '/api/plus/member-mode'
+  let adminCookie = ''
+  const request = (path, method, body, cookie = '', origin = base) => fetch(base + path, { method, headers: { origin, cookie, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const admin = (path, method = 'GET', body) => request(path, method, body, adminCookie)
+  assert.equal((await request(adminPath, 'PUT', { enabled: true })).status, 401)
+  assert.equal((await request(memberPath + '/captcha', 'POST', {})).status, 404)
+  adminCookie = (await request('/api/login', 'POST', { password: 'fixture-admin-password' })).headers.get('set-cookie').split(';')[0]
+  const create = async name => (await (await admin('/api/plus/accounts', 'POST', { name, password: 'fixture-account-password' })).json())
+  const alice = await create('alice')
+  const bob = await create('bobby')
+  assert.equal((await admin(adminPath, 'PUT', { enabled: true })).status, 200)
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'member-mode.json'))), { enabled: true })
+  const inventory = await (await admin('/api/plus/bookmarks?userId=' + alice.id)).json()
+  const first = inventory.bookmarks.find(row => row.id === 'one')
+  const second = inventory.bookmarks.find(row => row.id === 'two')
+  const grant = (revision, userId, resourceId, role) => admin('/api/plus/bookmarks/access', 'PUT', { revision, userId, resources: [resourceId], role, actions: [] })
+  assert.equal((await grant(0, alice.id, first.resourceId, 'connect')).status, 200)
+  assert.equal((await grant(1, bob.id, second.resourceId, 'viewer')).status, 200)
+  async function login (username, password = 'fixture-account-password') {
+    const challenge = await request(memberPath + '/captcha', 'POST', {})
+    assert.equal(challenge.status, 200)
+    const cc = challenge.headers.get('set-cookie').split(';')[0]
+    const captcha = await challenge.json()
+    const verified = await request(memberPath + '/captcha/verify', 'POST', { captchaId: captcha.id, part: 'image', proof: 'ABCD2' }, cc)
+    assert.equal(verified.status, 200)
+    const proof = await verified.json()
+    const response = await request(memberPath + '/login', 'POST', { username, password, captchaId: captcha.id, captchaReceipt: proof.receipt }, cc)
+    return { response, cc }
+  }
+  assert.equal((await request(memberPath + '/login', 'POST', { username: 'alice', password: 'fixture-account-password' })).status, 401)
+  assert.equal((await request(memberPath + '/captcha', 'POST', {}, adminCookie)).status, 409)
+  const logged = await login('alice')
+  assert.equal(logged.response.status, 200)
+  const aliceCookie = logged.response.headers.get('set-cookie')
+  assert.match(aliceCookie, /^electerm_member=/)
+  assert.match(aliceCookie, /HttpOnly/)
+  assert.match(aliceCookie, /SameSite=Strict/)
+  assert.match(aliceCookie, /Path=\/api\/plus\/member/)
+  const aCookie = aliceCookie.split(';')[0]
+  const a = (path, body = {}) => request(memberPath + path, 'POST', body, aCookie)
+  const data = await (await a('/status')).json()
+  assert.equal(data.username, 'alice')
+  assert.deepEqual(data.bookmarks.map(row => row.id), ['one'])
+  assert.equal(data.bookmarks[0].connect, true)
+  assert.equal(JSON.stringify(data).includes('fixture-bookmark-password'), false)
+  assert.equal(JSON.stringify(data).includes('fixture-bookmark-private-key'), false)
+  assert.equal((await request('/api/legacy-admin', 'GET', undefined, aCookie)).status, 401)
+  assert.equal((await request('/api/plus/accounts', 'GET', undefined, aCookie)).status, 401)
+  assert.equal((await request(memberPath + '/status', 'POST', {}, aCookie, 'https://other.test')).status, 403)
+  assert.equal((await a('/terminal/open', { bookmarkId: 'two', resourceId: second.resourceId, cols: 80, rows: 24 })).status, 403)
+  const opened = await a('/terminal/open', { bookmarkId: 'one', resourceId: first.resourceId, cols: 80, rows: 24 })
+  assert.equal(opened.status, 200)
+  const handle = (await opened.json()).id
+  const poll = await (await a('/terminal/poll', { id: handle })).json()
+  assert.equal(Buffer.from(poll.output, 'base64').toString(), 'fixture-output')
+  assert.equal((await a('/terminal/input', { id: handle, data: 'fixture-input' })).status, 200)
+  assert.equal((await a('/sftp/list', { id: handle, path: '.' })).status, 403)
+  const bobLogin = await login('bobby')
+  const bCookie = bobLogin.response.headers.get('set-cookie').split(';')[0]
+  const b = (path, body = {}) => request(memberPath + path, 'POST', body, bCookie)
+  assert.deepEqual((await (await b('/status')).json()).bookmarks.map(row => row.id), ['two'])
+  assert.equal((await b('/terminal/input', { id: handle, data: 'fixture-other' })).status, 403)
+  assert.equal((await b('/terminal/poll', { id: handle })).status, 404)
+  assert.equal((await grant(2, alice.id, first.resourceId, 'none')).status, 200)
+  assert.equal((await a('/terminal/poll', { id: handle })).status, 404)
+  assert.equal((await a('/status')).status, 401)
+  assert.ok(closed > 0)
+  // Enroll an independent user TOTP. The administrator's factor is never used.
+  const enrollment = await (await admin('/api/plus/member-factors/' + alice.id, 'POST', { action: 'start' })).json()
+  const authenticator = new TOTP({ secret: Secret.fromBase32(enrollment.secret), algorithm: 'SHA1', digits: 6, period: 30 })
+  assert.equal((await admin('/api/plus/member-factors/' + alice.id, 'PUT', { id: enrollment.id, code: authenticator.generate() })).status, 200)
+  const secondLogin = await login('alice')
+  const pending = await secondLogin.response.json()
+  assert.equal(pending.totp, true)
+  assert.equal((await request(memberPath + '/login', 'POST', { challengeId: pending.challengeId, code: authenticator.generate() }, secondLogin.cc)).status, 401)
+  const nextCode = authenticator.generate({ timestamp: Date.now() + 30000 })
+  const completed = await request(memberPath + '/login', 'POST', { challengeId: pending.challengeId, code: nextCode }, secondLogin.cc)
+  assert.equal(completed.status, 200)
+  const finalCookie = completed.headers.get('set-cookie').split(';')[0]
+  assert.equal((await admin(adminPath, 'PUT', { enabled: false })).status, 200)
+  assert.equal((await request(memberPath + '/status', 'POST', {}, finalCookie)).status, 404)
+  assert.equal((await admin(adminPath, 'PUT', { enabled: true })).status, 200)
+  assert.equal((await request(memberPath + '/status', 'POST', {}, finalCookie)).status, 401)
+  assert.equal((await admin('/api/legacy-admin')).status, 200)
+})
+
+test('native bookmark writes cannot resurrect an earlier resource identity', () => {
+  const original = { _id: 'fixture', host: 'fixture.example', password: 'fixture-secret' }
+  const key = Buffer.alloc(32, 1)
+  const first = versionBookmarkWrite('bookmarks', 'insert', [original], true)[0]
+  const second = versionBookmarkWrite('bookmarks', 'insert', [first], true)[0]
+  const third = versionBookmarkWrite('bookmarks', 'update', [{ _id: 'fixture' }, { $set: second }], true)[1].$set
+  assert.notEqual(bookmarkResourceId(first, key), bookmarkResourceId(second, key))
+  assert.notEqual(bookmarkResourceId(second, key), bookmarkResourceId(third, key))
+  assert.equal(original._plusGrantVersion, undefined)
+  assert.equal(versionBookmarkWrite('bookmarkGroups', 'insert', [original], true)[0], original)
+})
+
+test('member authenticator secret is encrypted and consumed steps cannot replay', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'plus-factor-'))
+  const factors = openMemberFactors(directory, Buffer.alloc(32, 1))
+  t.after(() => { factors.close(); rmSync(directory, { recursive: true, force: true }) })
+  const secret = factors.generate()
+  const totp = new TOTP({ secret: Secret.fromBase32(secret), algorithm: 'SHA1', digits: 6, period: 30 })
+  const now = 1800000000000
+  const code = totp.generate({ timestamp: now })
+  const step = factors.check(secret, code, now)
+  factors.save('fixture', secret, step)
+  assert.equal(readFileSync(join(directory, 'member-factors.sqlite')).includes(secret), false)
+  assert.equal(factors.verify('fixture', code, now), false)
+  assert.equal(factors.verify('fixture', totp.generate({ timestamp: now + 30000 }), now + 30000), true)
+  assert.equal(factors.verify('fixture', totp.generate({ timestamp: now + 30000 }), now + 30000), false)
+})

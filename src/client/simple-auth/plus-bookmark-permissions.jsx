@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Input, Select, Space, Table, Tag } from 'antd'
-import { resourceActions, resourceRoles, validateResourceActions } from '../../../plus/auth/resource-roles.js'
+import { bookmarkActions as resourceActions, bookmarkRoles as resourceRoles, validateBookmarkActions as validateResourceActions } from '../../../plus/auth/bookmark-roles.js'
 
 const roleLabels = {
   none: ['No access', '无权限'],
   viewer: ['Viewer', '仅查看'],
   connect: ['Connect only', '仅连接'],
   operator: ['Operator', '终端及 SFTP 操作'],
+  editor: ['Bookmark editor', '书签管理者'],
   custom: ['Custom', '自定义']
 }
 const actionLabels = {
@@ -16,7 +17,9 @@ const actionLabels = {
   'sftp:list': ['Browse SFTP', 'SFTP 浏览'],
   'sftp:download': ['Download', 'SFTP 下载'],
   'sftp:upload': ['Upload', 'SFTP 上传'],
-  'sftp:delete': ['Delete files', 'SFTP 删除']
+  'sftp:delete': ['Delete files', 'SFTP 删除'],
+  'resource:update': ['Edit bookmark', '修改书签'],
+  'resource:delete': ['Delete bookmark', '删除书签']
 }
 
 function groupResources (groups, id) {
@@ -57,7 +60,7 @@ function groupOptions (groups) {
   return result
 }
 
-export default function BookmarkPermissions ({ zh, accounts }) {
+export default function BookmarkPermissions ({ zh, accounts, loginEnabled = false }) {
   const t = (en, cn) => zh ? cn : en
   const tr = values => values[zh ? 1 : 0]
   const [userId, setUserId] = useState('')
@@ -137,6 +140,13 @@ export default function BookmarkPermissions ({ zh, accounts }) {
       {data && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {data.staleGrantCount > 0 && <Alert type='warning' showIcon message={t('Some previous grants refer to changed or deleted bookmarks.', '部分旧授权对应的书签已修改或删除，请重新授权或清理。')} action={<Button size='small' disabled={busy} onClick={clearObsolete}>{t('Clear obsolete grants', '清理旧授权')}</Button>} />}
+          <Checkbox
+            checked={data.canCreate === true} disabled={busy || !data.user.active} onChange={event => run(async () => {
+              await request('/create-access', 'PUT', { revision: data.revision, userId, allowed: event.target.checked })
+              await load()
+            })}
+          >{t('Allow this account to create its own original SSH bookmarks', '允许此用户新增原版 SSH 书签')}
+          </Checkbox>
           <Space wrap>
             <Select aria-label={t('Bookmark group', '书签分组')} allowClear value={group} placeholder={t('All groups', '全部分组')} options={groups} disabled={busy} onChange={value => { setGroup(value); setSelected([]) }} showSearch optionFilterProp='label' style={{ minWidth: 180 }} />
             <Input.Search aria-label={t('Search bookmarks', '搜索书签')} placeholder={t('Search bookmarks', '搜索书签')} value={search} disabled={busy} onChange={e => { setSearch(e.target.value); setSelected([]) }} />
@@ -156,7 +166,7 @@ export default function BookmarkPermissions ({ zh, accounts }) {
           </Space>
           <Checkbox.Group value={role === 'custom' ? actions : resourceRoles[role] || []} disabled={busy || role !== 'custom'} onChange={setActions} options={resourceActions.map(value => ({ value, label: tr(actionLabels[value]) }))} />
           {!valid && <Alert type='warning' message={t('View, connect and SFTP list are prerequisites for dependent permissions.', '相关操作需要先授权查看、连接及 SFTP 浏览。')} />}
-          <p className='plus-security-muted'>{t('SSH shell commands are governed by the remote OS. These permissions are prepared for the future restricted runtime; editing a bookmark may require new authorization.', 'SSH 终端仍受远端系统账户权限控制。当前仅预配置授权，书签变更后可能需要重新授权；普通用户暂不能登录。')}</p>
+          <p className='plus-security-muted'>{!loginEnabled && <Tag>{t('Member login disabled', '多用户登录未开启')}</Tag>}{t('SSH shell commands are governed by the remote OS. Bookmark changes may require new authorization.', 'SSH 终端仍受远端系统账户权限控制。新增书签归该用户管理；编辑现有书签会撤销其他账户的旧版本授权。')}</p>
         </div>
       )}
     </section>

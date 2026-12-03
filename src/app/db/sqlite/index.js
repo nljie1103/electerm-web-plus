@@ -104,9 +104,47 @@ export async function dbAction (dbName, op, ...args) {
   }
 }
 
+// Internal restricted member write: compare the whole stored document in
+// the same transaction, then update only the intended original bookmark.
+// The guard is supplied by trusted server code, never a renderer RPC.
+export function compareAndSwapBookmark (id, expected, next, guard, ownerGroup) {
+  mainDb.exec('BEGIN IMMEDIATE')
+  try {
+    if (typeof guard !== 'function' || guard() !== true) throw new Error('Bookmark authorization conflict')
+    const row = mainDb.prepare('SELECT * FROM bookmarks WHERE _id=?').get(id)
+    const current = toDoc(row)
+    if (JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('Bookmark revision conflict')
+    if (next) {
+      if (next._id !== id) throw new Error('Invalid bookmark ID')
+      const { _id, data } = toRow(next)
+      mainDb.prepare('INSERT INTO bookmarks VALUES (?,?) ON CONFLICT(_id) DO UPDATE SET data=excluded.data').run(_id, data)
+      if (!current && ownerGroup) {
+        const groupRow = mainDb.prepare('SELECT * FROM bookmarkGroups WHERE _id=?').get(ownerGroup.id)
+        const group = toDoc(groupRow) || { _id: ownerGroup.id, title: ownerGroup.title, bookmarkIds: [], bookmarkGroupIds: [] }
+        group.bookmarkIds = [...new Set([...(Array.isArray(group.bookmarkIds) ? group.bookmarkIds : []), id])]
+        const newGroup = toRow(group)
+        mainDb.prepare('INSERT INTO bookmarkGroups VALUES (?,?) ON CONFLICT(_id) DO UPDATE SET data=excluded.data').run(newGroup._id, newGroup.data)
+      }
+    } else {
+      mainDb.prepare('DELETE FROM bookmarks WHERE _id=?').run(id)
+      for (const row of mainDb.prepare('SELECT * FROM bookmarkGroups').all()) {
+        const group = toDoc(row)
+        if (!Array.isArray(group.bookmarkIds) || !group.bookmarkIds.includes(id)) continue
+        group.bookmarkIds = group.bookmarkIds.filter(value => value !== id)
+        mainDb.prepare('UPDATE bookmarkGroups SET data=? WHERE _id=?').run(toRow(group).data, group._id)
+      }
+    }
+    mainDb.exec('COMMIT')
+    return true
+  } catch (err) {
+    mainDb.exec('ROLLBACK')
+    throw err
+  }
+}
 export function createDb () {
   return {
     tables,
-    dbAction
+    dbAction,
+    compareAndSwapBookmark
   }
 }

@@ -26,8 +26,8 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
     if (touch) entry.lastUsed = now
     return entry
   }
-  async function allowed (id, origin, action, resourceId) {
-    const entry = lookup(id, origin)
+  async function allowed (id, origin, action, resourceId, touch = true) {
+    const entry = lookup(id, origin, touch)
     if (!entry) return false
     try {
       return await policy.canAccess(entry.principal, action, resourceId) === true && lookup(id, origin, false) === entry
@@ -43,8 +43,8 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
       sessions.set(id, { principal: Object.freeze({ id: principal.id, version: principal.version, active: true }), origin, expires: now + lifetimeMs, lastUsed: now, resources: new Map() })
       return id
     },
-    principal (id, origin) {
-      return lookup(id, origin)?.principal || null
+    principal (id, origin, touch = true) {
+      return lookup(id, origin, touch)?.principal || null
     },
     allowed,
     async attach (id, origin, resourceId, handleId, close) {
@@ -54,18 +54,18 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
       entry.resources.set(handleId, { resourceId, close })
       return true
     },
-    owns (id, origin, handleId) {
-      return lookup(id, origin)?.resources.has(handleId) === true
+    owns (id, origin, handleId, touch = true) {
+      return lookup(id, origin, touch)?.resources.has(handleId) === true
     },
-    async authorizeHandle (id, origin, handleId, action) {
-      const entry = lookup(id, origin)
+    async authorizeHandle (id, origin, handleId, action, touch = true) {
+      const entry = lookup(id, origin, touch)
       const handle = entry?.resources.get(handleId)
       if (!handle || !['terminal:input', 'sftp:list', 'sftp:download', 'sftp:upload', 'sftp:delete'].includes(action)) return false
-      if (!await allowed(id, origin, 'resource:connect', handle.resourceId)) {
+      if (!await allowed(id, origin, 'resource:connect', handle.resourceId, touch)) {
         revoke(id)
         return false
       }
-      return await allowed(id, origin, action, handle.resourceId) && lookup(id, origin, false)?.resources.get(handleId) === handle
+      return await allowed(id, origin, action, handle.resourceId, touch) && lookup(id, origin, false)?.resources.get(handleId) === handle
     },
     detach (id, origin, handleId) {
       const entry = lookup(id, origin)

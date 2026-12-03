@@ -78,12 +78,12 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return pair?.slice(cookieName.length + 1)
   }
 
-  function lookup (req) {
+  function lookup (req, touch = true) {
     const id = sessionId(req)
     const session = sessions.get(id)
     if (!session) return
     if (Date.now() >= deadline(session) || (session.bypassIp && ipSource.resolve(req) !== session.bypassIp)) return revoke(id)
-    session.lastUsed = Date.now()
+    if (touch) session.lastUsed = Date.now()
     return session
   }
 
@@ -247,5 +247,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { login, captcha, verifyCaptchaPart, logout, ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

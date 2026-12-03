@@ -20,6 +20,7 @@
  * conf is config.js db.conf, for connection settings
  */
 
+import { versionBookmarkWrite } from '../../../plus/auth/bookmark-revision.js'
 import { cwd } from '../common/runtime-constants.js'
 import { resolve } from 'path'
 import { pathToFileURL } from 'node:url'
@@ -212,10 +213,22 @@ export function getDb () {
 
 export async function dbAction (dbName, op, ...args) {
   const db = await getDb()
-  return db.dbAction(dbName, op, ...args)
+  return db.dbAction(dbName, op, ...versionBookmarkWrite(dbName, op, args, !!process.env.PLUS_SECURITY_DIR))
 }
 
 export async function getTables () {
   const db = await getDb()
   return db.tables || []
+}
+
+// Optional atomic restricted-write capability. Custom database adapters
+// remain read/connect-only unless they explicitly implement this contract.
+export async function memberBookmarkWrite (...args) {
+  const db = await getDb()
+  if (typeof db.compareAndSwapBookmark !== 'function') throw new Error('Atomic bookmark editing unavailable for this database')
+  return db.compareAndSwapBookmark(...args)
+}
+export async function memberBookmarkWriteAvailable () {
+  const db = await getDb()
+  return typeof db.compareAndSwapBookmark === 'function'
 }

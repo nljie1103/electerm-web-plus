@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
-import { dirname, join } from 'path'
+import { dirname, join, isAbsolute } from 'path'
 import keyParserModule from '@electerm/ssh2/lib/protocol/keyParser.js'
 const { parseKey } = keyParserModule
 
@@ -16,6 +16,11 @@ function normalizeHost (host = '') {
 }
 
 function getKnownHostsPath () {
+  const configured = process.env.PLUS_KNOWN_HOSTS_PATH
+  if (configured) {
+    if (!isAbsolute(configured)) throw new Error('PLUS_KNOWN_HOSTS_PATH must be absolute')
+    return configured
+  }
   return join(os.homedir(), '.ssh', 'known_hosts')
 }
 

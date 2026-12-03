@@ -393,3 +393,44 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   reads/writes, HTTP authentication, Casbin batch assignment, secret redaction,
   stale revisions, and isolation between users. Existing CAPTCHA timing test
   now uses a fixed clock (no production TTL changes). Vite build passed.
+
+## v6.0.6-plus.58 — Restricted multi-user workspace
+
+- Real default-off, durable multi-user toggle in the native administrator
+  settings. Existing administrator login and original upstream workspace
+  remain unchanged. The separate /member application uses username/password,
+  configured CAPTCHA (no IP-whitelist bypass), independent HttpOnly
+  SameSite=Strict cookies and optional personal TOTP. If administrator
+  email/TOTP verification is enabled, each member must have an independently
+  enrolled TOTP; the administrator's second factor is never shared.
+- Ordinary accounts cannot use the original administrator HTTP/WS/RPC
+  dispatchers, and cannot enter the member application in a browser with a
+  valid administrator session. Mode/security policy changes revoke member
+  sessions. Password/status revisions invalidate account sessions.
+- Existing SSH bookmarks/groups are projected through exact Casbin grants.
+  Restricted direct SSH connections use stored credentials on the server
+  and require a known host key already trusted by the administrator.
+  Terminal and SFTP-only capabilities are independent; file browsing,
+  downloading, uploading and deletion each require explicit permission.
+  File transfers are limited to 1 MiB and uploads do not overwrite.
+- Native bookmark creation is separately delegated and places new bookmarks
+  into a per-user group in the original database. Bookmark editor and custom
+  update/delete actions use an atomic SQLite compare-and-swap guard. Existing
+  credentials never migrate to a changed endpoint. Editing replaces the
+  bookmark revision and revokes other users' old grants. Custom DB adapters
+  without atomic write support remain read/connect-only. Native bookmark
+  writes generate server-owned revisions so old grants cannot resurrect via
+  delete/reinsert through native application APIs.
+- A PLUS_KNOWN_HOSTS_PATH absolute path may be used to persist shared
+  administrator-approved host keys across container replacements. The normal
+  default stays ~/.ssh/known_hosts.
+- 176/176 focused tests passed (real HTTP, SQLite, Casbin, TOTP, mutation
+  checks and simulated SSH transport), production Vite build passed.
+  Actual Chromium member login and rendering of authorized book inventory
+  passed in the isolated fixture container. Real remote SSH/SFTP integration
+  has not been independently validated; the transport tests use a double.
+  Supported connections are direct password/private-key SSH only; proxy
+  commands, key files, profiles, certificates, hops, agent forwarding,
+  non-SSH protocols and unrestricted native administrator features remain
+  unavailable to members. The original PLUS_MULTI_USER startup guard still
+  protects the upstream process-global runtime.

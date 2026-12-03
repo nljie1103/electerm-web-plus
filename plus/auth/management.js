@@ -10,7 +10,7 @@ const validId = id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 const version = value => Number.isSafeInteger(value) && value >= 1
 const exact = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key))
 
-export function mountAccountManagement (app, auth, directory, dbAction) {
+export function mountAccountManagement (app, auth, directory, dbAction, memberEnabled = () => false) {
   if (!directory) return
   // Lazily open once, so the existing per-store hashing concurrency limit is
   // shared by every management request. A failed open is retryable.
@@ -43,7 +43,7 @@ export function mountAccountManagement (app, auth, directory, dbAction) {
   mountBookmarkManagement(app, auth, resolve(directory, 'multi-user'), store, dbAction)
   app.get(path, protect, route((req, res, accounts) => {
     const after = req.query.after ?? ''
-    res.json({ mode: 'preparation', loginEnabled: false, ...accounts.list(after, 100) })
+    res.json({ mode: memberEnabled() ? 'restricted' : 'preparation', loginEnabled: memberEnabled(), ...accounts.list(after, 100) })
   }))
   app.post(path, protect, route(async (req, res, accounts) => {
     const body = req.body
@@ -57,4 +57,5 @@ export function mountAccountManagement (app, auth, directory, dbAction) {
     if (exact(body, ['version', 'password']) && validAccountPassword(body.password)) return res.json(await accounts.resetPassword(req.params.id, body.version, body.password))
     res.sendStatus(400)
   }, true))
+  return store
 }

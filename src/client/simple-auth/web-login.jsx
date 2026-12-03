@@ -318,6 +318,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                     disabled={logining || fetchingUser || !captchaReady}
                   />
                 </form>
+                {window.et.memberModeEnabled && <Button type='link' href={window.et.url('/member')}>{lang === 'zh' ? '普通用户登录（用户名和密码）' : 'Member sign-in (username and password)'}</Button>}
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
                 {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}

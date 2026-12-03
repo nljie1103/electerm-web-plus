@@ -7,6 +7,7 @@ import def from './def.js'
 function buildInput () {
   return {
     electerm: resolve(cwd, 'src/client/entry-web/electerm.jsx'),
+    member: resolve(cwd, 'src/client/entry-web/member.jsx'),
     basic: resolve(cwd, 'src/client/entry-web/basic.js'),
     worker: resolve(cwd, 'src/client/entry-web/worker.js')
   }
