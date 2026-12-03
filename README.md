@@ -229,7 +229,7 @@ off; no third-party CAPTCHA service or API key is required.
 
 | Variable | Value / purpose |
 | --- | --- |
-| `CAPTCHA_TYPE` | `none` (default), `image` (characters), or `slider` (puzzle) |
+| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `altcha,tianai,tencent,geetest,turnstile,hcaptcha` |
 | `ENABLE_EMAIL_2FA` | `1` to require an emailed code |
 | `SMTP_HOST`, `SMTP_PORT` | SMTP server, port (default 587, STARTTLS required; 465 uses TLS) |
 | `SMTP_USER`, `SMTP_PASS` | SMTP credentials, if required |
@@ -240,8 +240,7 @@ off; no third-party CAPTCHA service or API key is required.
 Generate a TOTP secret with `python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'`.
 Keep it private and add it manually to a compatible authenticator as a
 time-based account (SHA-1, six digits, 30 seconds). Store the secret and SMTP
-credentials securely; do not commit them to source control. Both email and TOTP
-are required if both are enabled. The existing session is issued only after
+credentials securely; do not commit them to source control. Both email and TOTP are required by default if both are enabled; MFA_MODE=any allows either. The existing session is issued only after
 every required check passes. CAPTCHA is valid for two minutes and single-use;
 second-factor challenges expire after five minutes with at most five attempts.
 Email issuance is limited to once per minute per instance.
@@ -253,13 +252,8 @@ server instance; restarts invalidate challenges and reset replay tracking.
 Rate limits use the connection's peer address, which may be a shared reverse
 proxy. If a factor is lost, an administrator with server access must update the
 configuration and restart. Email cannot be sent without a working TLS-enabled
-SMTP server. No external CAPTCHA services are used.
+SMTP server. ALTCHA is local; commercial providers require their respective service credentials.
 
-Implementation uses [OTPAuth](https://github.com/hectorm/otpauth) (MIT)
-for TOTP, [captcha-canvas](https://github.com/Shashank3736/captcha-canvas)
-(Apache-2.0) for character images, and [node-puzzle](https://github.com/caijf/node-puzzle)
-(MIT) for slider puzzle rendering. The CAPTCHA rendering libraries use optional
-native canvas dependencies: install optional dependencies on a supported
-platform, with the skia-canvas install script enabled and system fonts
-available. If a renderer is unavailable, CAPTCHA requests fail closed (503);
-password-only and TOTP/email modes do not load the native renderers.
+Implementation uses [OTPAuth](https://github.com/hectorm/otpauth) and
+[ALTCHA](https://github.com/altcha-org/altcha) (MIT). Removed character and
+basic slider renderers are not supported. See [CAPTCHA configuration](plus/captcha/README.md).

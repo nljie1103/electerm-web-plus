@@ -1,4 +1,5 @@
-import { Button, Input } from 'antd'
+import { Button } from 'antd'
+import AltchaCaptcha from './altcha-captcha.jsx'
 import CloudCaptcha from './cloud-captcha.jsx'
 
 export function captchaParts (challenge) {
@@ -9,12 +10,7 @@ export function captchaParts (challenge) {
 const answerKey = part => part.answerKey || part.type
 
 function partComplete (part, answers) {
-  return Object.hasOwn(answers, answerKey(part)) &&
-    (part.type === 'image'
-      ? typeof answers.image === 'string' && answers.image.trim().length === 5
-      : part.type === 'slider'
-        ? Number.isInteger(answers.slider)
-        : !!answers[answerKey(part)] && typeof answers[answerKey(part)] === 'object')
+  return Object.hasOwn(answers, answerKey(part)) && !!answers[answerKey(part)] && typeof answers[answerKey(part)] === 'object'
 }
 
 export function captchaComplete (challenge, answers) {
@@ -34,15 +30,15 @@ const tianaiNames = {
   POW: ['Proof of work', '工作量证明']
 }
 const names = {
-  image: ['Character CAPTCHA', '字符验证码'],
-  slider: ['Local slider', '本地滑块'],
+  altcha: ['ALTCHA', 'ALTCHA 工作量证明'],
+  hcaptcha: ['hCaptcha', 'hCaptcha'],
   tianai: ['Tianai', '天爱'],
   tencent: ['Tencent', '腾讯'],
   geetest: ['GeeTest', '极验'],
   turnstile: ['Cloudflare Turnstile', 'Cloudflare Turnstile']
 }
 
-export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, onSubmit, disabled, labels }) {
+export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels }) {
   const parts = captchaParts(challenge)
   const update = (type, value) => setAnswers(previous => ({ ...previous, [type]: value }))
   const error = type => {
@@ -61,24 +57,9 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
       {parts.map(part => (
         <div key={part.id} style={{ marginBottom: 10, width: '100%' }}>
           <div style={{ fontWeight: 500 }}>{names[part.type]?.[lang === 'zh' ? 1 : 0] || part.type}{part.type === 'tianai' && part.challenge?.type ? ' · ' + (tianaiNames[part.challenge.type]?.[lang === 'zh' ? 1 : 0] || part.challenge.type) : ''}</div>
-          {part.type === 'image'
-            ? (
-              <>
-                <img className='login-captcha-image' src={part.image} alt={labels.captchaLabel} />
-                <Input aria-label={labels.captchaLabel} placeholder={labels.captchaLabel} value={answers.image || ''} autoComplete='off' maxLength={5} disabled={disabled} onChange={e => update('image', e.target.value)} onPressEnter={onSubmit} />
-              </>
-              )
-            : part.type === 'slider'
-              ? (
-                <>
-                  <div className='login-captcha-puzzle' style={{ aspectRatio: part.width / part.height }}>
-                    <img src={part.image} alt={labels.sliderLabel} />
-                    <img className='login-captcha-piece' src={part.piece} alt='' style={{ left: (100 * Number(answers.slider || 0) / part.width) + '%', top: (100 * part.top / part.height) + '%', width: (100 * part.pieceWidth / part.width) + '%' }} />
-                  </div>
-                  <input type='range' aria-label={labels.sliderLabel} min={0} max={part.width - part.pieceWidth} value={answers.slider || 0} disabled={disabled} onChange={e => update('slider', Number(e.target.value))} />
-                </>
-                )
-              : <CloudCaptcha challenge={part} lang={lang} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />}
+          {part.type === 'altcha'
+            ? <AltchaCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} />
+            : <CloudCaptcha challenge={part} lang={lang} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />}
         </div>
       ))}
       <Button block disabled={disabled} onClick={onRefresh}>{labels.refreshCaptcha}</Button>

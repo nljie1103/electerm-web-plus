@@ -11,12 +11,12 @@ const validRecoveryCode = code => typeof code === 'string' && code.length === 32
 const auditEvents = new Set(['settings-save', 'settings-restore', 'recovery-generate', 'recovery-use', 'login-success', 'login-failure', 'logout', 'smtp-test-start', 'smtp-test-success', 'smtp-test-failure'])
 const maxAuditEntries = 10000
 const aad = Buffer.from('electerm-web-plus/security-settings/v1')
-const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY'])
+const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY', 'HCAPTCHA_SECRET_KEY'])
 const fields = new Set([
   'CAPTCHA_TYPE', 'ENABLE_EMAIL_2FA', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER',
   'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'ENABLE_TOTP', 'TOTP_SECRET',
   'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
-  'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_TYPE', 'TIANAI_MODE', 'MFA_MODE', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME'
+  'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_TYPE', 'TIANAI_MODE', 'MFA_MODE', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME', 'HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET_KEY'
 ])
 function validate (value, legacy = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid settings')

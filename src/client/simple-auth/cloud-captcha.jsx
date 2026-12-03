@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from 'antd'
 
-// Tianai/Tencent/GeeTest use opaque-origin frames. Official Turnstile
+// Tianai/Tencent/GeeTest use opaque-origin frames. Official Turnstile and hCaptcha
 // requires access to the top-level URL, so its opt-in frame is same-origin.
 // Its script must be trusted just like a standard Turnstile integration;
-// this frame is not a security boundary. Never grant other providers this permission.
+// this frame is not a security boundary. Do not grant other providers this permission.
 function frameDocument (challenge, nonce, language) {
   const local = challenge.type === 'tianai'
   const assetBase = local ? new URL(window.et.basePath + '/plus-tianai/tac/', window.location.origin).href : null
@@ -15,7 +15,7 @@ function frameDocument (challenge, nonce, language) {
     id: challenge.captchaAppId || challenge.captchaId || challenge.sitekey,
     action: challenge.action,
     cdata: challenge.cdata,
-    targetOrigin: challenge.type === 'turnstile' ? window.location.origin : '*',
+    targetOrigin: ['turnstile', 'hcaptcha'].includes(challenge.type) ? window.location.origin : '*',
     nonce,
     language,
     tianai: challenge.type === 'tianai' ? challenge.challenge : null,
@@ -49,7 +49,7 @@ if (config.provider === 'tianai') {
   document.head.appendChild(css);
 }
 
-script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : config.provider === 'turnstile' ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' : 'https://static.geetest.com/v4/gt4.js';
+script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : config.provider === 'turnstile' ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' : config.provider === 'hcaptcha' ? 'https://js.hcaptcha.com/1/api.js?render=explicit&onload=plusHCaptchaReady' : 'https://static.geetest.com/v4/gt4.js';
 script.onerror = fail;
 timer = setTimeout(fail, 15000);
 script.onload = () => {
@@ -100,6 +100,24 @@ script.onload = () => {
         });
       });
       ready();
+    } else if (config.provider === 'hcaptcha') {
+      const root = document.createElement('div');
+      document.body.appendChild(root);
+      start.onclick = launch(() => {
+        start.disabled = true;
+        hcaptcha.render(root, {
+          sitekey: config.id,
+          hl: config.language === 'zh' ? 'zh-CN' : 'en',
+          callback: token => {
+            if (typeof token !== 'string' || !token) return fail();
+            send('proof', {token});
+          },
+          'error-callback': fail,
+          'expired-callback': fail,
+          'chalexpired-callback': fail
+        });
+      });
+      if (typeof window.hcaptcha?.render === 'function') ready();
     } else if (config.provider === 'geetest') {
       initGeetest4({captchaId: config.id, product: 'bind', protocol: 'https://', language: config.language === 'zh' ? 'zho' : 'eng'}, captcha => {
         captcha.onReady(ready);
@@ -119,6 +137,7 @@ script.onload = () => {
     } else fail();
   } catch { fail(); }
 };
+if (config.provider === 'hcaptcha') window.plusHCaptchaReady = () => { if (typeof start.onclick === 'function') ready(); };
 document.head.appendChild(script);
 </script></body></html>`
 }
@@ -132,7 +151,7 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
   useEffect(() => {
     setFailed(false)
     const receive = event => {
-      const expectedOrigin = challenge.type === 'turnstile' ? window.location.origin : 'null'
+      const expectedOrigin = ['turnstile', 'hcaptcha'].includes(challenge.type) ? window.location.origin : 'null'
       if (event.source !== frame.current?.contentWindow || event.origin !== expectedOrigin || event.data?.nonce !== nonce) return
       if (event.data.kind === 'refresh' && challenge.type === 'tianai') {
         handlers.current.onRefresh()
@@ -158,7 +177,7 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
   const doc = useMemo(() => frameDocument(challenge, nonce, lang), [challenge, nonce, lang])
   return (
     <>
-      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={challenge.type === 'turnstile' ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
+      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={['turnstile', 'hcaptcha'].includes(challenge.type) ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
       {verified && <span role='status'>{lang === 'zh' ? '已提交验证数据，请登录' : 'Verification data ready; sign in'}</span>}
       {failed && <Button block onClick={onRefresh}>{refreshLabel}</Button>}
     </>

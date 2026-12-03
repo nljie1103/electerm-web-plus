@@ -255,3 +255,19 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   to 384 KiB only on CAPTCHA submission routes. Four new targeted policy
   tests and existing regression 74/74 pass; changed JSX transforms passed.
   Real browser/Java multi-subtype and live SMTP validation remain pending.
+
+- v6.0.6-plus.27: removed captcha-canvas, node-puzzle, @napi-rs/canvas
+  and their unused transitive native rendering dependencies. No old image/
+  slider compatibility: invalid configuration fails closed. Added official
+  ALTCHA widget 3.8.0 and altcha-lib 2.10.0, signed per-batch server-held
+  challenges, bounded PBKDF2 work, strict solution verification, expiry and
+  one-use login binding. Added hCaptcha official widget/Siteverify with
+  expected sitekey, server-only encrypted secret and test-key rejection.
+  Preserved provider combinations, Tianai subtypes and MFA policies.
+  hCaptcha same-origin frame is not a security boundary. Targeted tests
+  72/72 on Node 22 and Node 24; actual ALTCHA solver/login and malformed,
+  cross-challenge and replay rejection passed; Node 24 production build
+  passed on existing dependency tree. Browser smoke attempt could not
+  complete due to verification machine tool errors; hCaptcha real credentials
+  and domain acceptance are pending. npm audit reports seven existing
+  production dependency findings, none attributed to the new ALTCHA packages.

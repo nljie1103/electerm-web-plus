@@ -7,7 +7,8 @@ import expressWs from 'express-ws'
 import WebSocket from 'ws'
 import pug from 'pug'
 import { createBrowserAuth } from '../../src/app/lib/browser-auth.js'
-import { makeCaptcha } from '../../src/app/lib/login-captcha.js'
+import { solveChallenge } from 'altcha-lib'
+import { deriveKey } from 'altcha-lib/algorithms/pbkdf2'
 import { TOTP, Secret } from 'otpauth'
 
 const env = { ENABLE_AUTH: '1', HOST: '127.0.0.1', PORT: '5577', SERVER_PASS: '1', PUBLIC_ORIGIN: 'https://terminal.example' }
@@ -179,37 +180,11 @@ test('TOTP matches RFC 6238 SHA-1 test vector (six digits)', () => {
   assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: 'unknown' }), /CAPTCHA_TYPE/)
 })
 
-for (const type of ['image', 'slider']) {
-  test(type + ' CAPTCHA provides raster images without an answer field', async () => {
-    const { answer, publicData } = await makeCaptcha(type)
-    assert.match(publicData.image, /^data:image\/png;base64,/)
-    assert.equal(publicData.answer, undefined)
-    if (type === 'slider') {
-      assert.ok(answer >= 70)
-      assert.match(publicData.piece, /^data:image\/png;base64,/)
-    } else {
-      assert.equal(answer.length, 5)
-    }
-  })
+test('retired CAPTCHA types fail closed at startup', () => {
+  for (const type of ['image', 'slider', 'image,altcha']) assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: type }), /CAPTCHA_TYPE/)
+})
 
-  test(type + ' CAPTCHA is mandatory, origin checked, single-use and server validated', async t => {
-    const answer = type === 'image' ? 'ABCDE' : 123
-    const f = await fixture(t, { mfaOptions: { captchaFactory: () => ({ answer, publicData: { type } }) } }, { CAPTCHA_TYPE: type })
-    assert.equal((await f.post('/login-captcha', {}, { origin: 'https://wrong.example' })).status, 403)
-    assert.equal((await f.post('/login', { password: '1' })).status, 401)
-    const c = await f.post('/login-captcha', {})
-    assert.equal(c.headers.get('cache-control'), 'no-store')
-    const { id } = await c.json()
-    assert.equal((await f.post('/login', { password: '1', captchaId: id, captchaAnswer: type === 'image' ? 'WRONG' : 50 })).status, 401)
-    assert.equal((await f.post('/login', { password: '1', captchaId: id, captchaAnswer: answer })).status, 401)
-    const fresh = await (await f.post('/login-captcha', {})).json()
-    const body = { password: '1', captchaId: fresh.id, captchaAnswer: answer }
-    const success = await f.post('/login', body)
-    assert.equal(success.status, 200)
-    assert.equal(await f.status(success.headers.get('set-cookie').split(';')[0]), 200)
-    assert.equal((await f.post('/login', body)).status, 401)
-  })
-}
+const mockAltcha = { generate: async () => ({ signature: 'fixture' }), verify: async (challenge, proof) => proof?.payload === 'fixture' }
 
 test('both factors are required and pending challenge cannot authenticate HTTP or WebSocket', async t => {
   let emailCode
@@ -269,10 +244,10 @@ test('email-only mode accepts the issued code exactly once', async t => {
 })
 
 test('CAPTCHA and TOTP must both pass, even across different origins', async t => {
-  const f = await fixture(t, { mfaOptions: { captchaFactory: () => ({ answer: 'ABCDE', publicData: { type: 'image' } }) } }, { ...totpEnv, CAPTCHA_TYPE: 'image' })
+  const f = await fixture(t, { mfaOptions: { altchaProvider: mockAltcha } }, { ...totpEnv, CAPTCHA_TYPE: 'altcha' })
   assert.equal((await f.post('/login', { password: '1', totpCode: currentTotp() })).status, 401)
   const captcha = await (await f.post('/login-captcha', {})).json()
-  const start = await f.post('/login', { password: '1', captchaId: captcha.id, captchaAnswer: 'abcde' })
+  const start = await f.post('/login', { password: '1', captchaId: captcha.id, captchaAnswer: { payload: 'fixture' } })
   assert.equal(start.status, 202)
   assert.equal(start.headers.get('set-cookie'), null)
   const { challengeId } = await start.json()
@@ -281,14 +256,14 @@ test('CAPTCHA and TOTP must both pass, even across different origins', async t =
 })
 
 test('expired CAPTCHA and second-factor challenges are rejected', async t => {
-  const f = await fixture(t, { mfaOptions: { captchaFactory: () => ({ answer: 'ABCDE', publicData: { type: 'image' } }) } }, { ...totpEnv, CAPTCHA_TYPE: 'image' })
+  const f = await fixture(t, { mfaOptions: { altchaProvider: mockAltcha } }, { ...totpEnv, CAPTCHA_TYPE: 'altcha' })
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const expired = await (await f.post('/login-captcha', {})).json()
   now += 120001
-  assert.equal((await f.post('/login', { password: '1', captchaId: expired.id, captchaAnswer: 'ABCDE' })).status, 401)
+  assert.equal((await f.post('/login', { password: '1', captchaId: expired.id, captchaAnswer: { payload: 'fixture' } })).status, 401)
   const fresh = await (await f.post('/login-captcha', {})).json()
-  const start = await f.post('/login', { password: '1', captchaId: fresh.id, captchaAnswer: 'ABCDE' })
+  const start = await f.post('/login', { password: '1', captchaId: fresh.id, captchaAnswer: { payload: 'fixture' } })
   assert.equal(start.status, 202)
   const { challengeId } = await start.json()
   now += 300001
@@ -296,39 +271,31 @@ test('expired CAPTCHA and second-factor challenges are rejected', async t => {
   assert.equal(await f.status('electerm_session=' + challengeId), 401)
 })
 
-for (const type of ['image', 'slider']) {
-  test(type + ' CAPTCHA integration uses actual open-source renderer and rejects replay', async t => {
-    let answer
-    const f = await fixture(t, {
-      mfaOptions: {
-        captchaFactory: async kind => {
-          const challenge = await makeCaptcha(kind)
-          answer = challenge.answer
-          return challenge
-        }
-      }
-    }, { CAPTCHA_TYPE: type })
-    const response = await f.post('/login-captcha', {})
-    assert.equal(response.status, 200)
-    const challenge = await response.json()
-    const png = Buffer.from(challenge.image.split(',')[1], 'base64')
-    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
-    assert.equal(png.readUInt32BE(16), type === 'image' ? 200 : 280)
-    assert.equal(png.readUInt32BE(20), type === 'image' ? 64 : 128)
-    assert.equal(challenge.answer, undefined)
-    if (type === 'slider') {
-      const piece = Buffer.from(challenge.piece.split(',')[1], 'base64')
-      assert.equal(piece.readUInt32BE(16), 44)
-      assert.equal(piece.readUInt32BE(20), 44)
-    }
-    const body = { password: '1', captchaId: challenge.id, captchaAnswer: answer }
-    assert.equal((await f.post('/login', body)).status, 200)
-    assert.equal((await f.post('/login', body)).status, 401)
-  })
-}
+test('ALTCHA real library proof, origin binding, wrong proof and replay', async t => {
+  const f = await fixture(t, undefined, { CAPTCHA_TYPE: 'altcha' })
+  assert.equal((await f.post('/login-captcha', {}, { origin: 'https://wrong.example' })).status, 403)
+  assert.equal((await f.post('/login', { password: '1' })).status, 401)
+  const response = await f.post('/login-captcha', {})
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const c = await response.json()
+  assert.equal(c.type, 'altcha')
+  assert.equal(c.answer, undefined)
+  const solution = await solveChallenge({ challenge: c.challenge, deriveKey })
+  assert.ok(solution)
+  const proof = { payload: Buffer.from(JSON.stringify({ challenge: c.challenge, solution })).toString('base64') }
+  const body = { password: '1', captchaId: c.id, captchaAnswer: proof }
+  assert.equal((await f.post('/login', body, { origin: 'https://wrong.example' })).status, 403)
+  const ok = await f.post('/login', body)
+  assert.equal(ok.status, 200)
+  assert.equal(await f.status(ok.headers.get('set-cookie').split(';')[0]), 200)
+  assert.equal((await f.post('/login', body)).status, 401)
+  const fresh = await (await f.post('/login-captcha', {})).json()
+  assert.equal((await f.post('/login', { ...body, captchaId: fresh.id })).status, 401)
+})
 
-test('CAPTCHA renderer failure is fail-closed', async t => {
-  const f = await fixture(t, { mfaOptions: { captchaFactory: async () => { throw new Error('renderer unavailable') } } }, { CAPTCHA_TYPE: 'image' })
+test('CAPTCHA generation failure is fail-closed', async t => {
+  const f = await fixture(t, { mfaOptions: { altchaProvider: { generate: async () => { throw new Error('unavailable') } } } }, { CAPTCHA_TYPE: 'altcha' })
   assert.equal((await f.post('/login-captcha', {})).status, 503)
   assert.equal((await f.post('/login', { password: '1' })).status, 401)
   assert.equal(await f.status(''), 401)

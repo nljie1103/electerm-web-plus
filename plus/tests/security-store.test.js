@@ -14,8 +14,8 @@ function directory (t) {
 test('settings persist across reopen, secrets never appear in public view or sqlite plaintext', t => {
   const dir = directory(t)
   let store = openSecurityStore(dir)
-  assert.equal(store.save(0, { CAPTCHA_TYPE: 'image', SMTP_PASS: 'unique-test-secret' }), 1)
-  assert.deepEqual(store.publicSettings(), { revision: 1, settings: { CAPTCHA_TYPE: 'image' }, configuredSecrets: { SMTP_PASS: true } })
+  assert.equal(store.save(0, { CAPTCHA_TYPE: 'altcha', SMTP_PASS: 'unique-test-secret' }), 1)
+  assert.deepEqual(store.publicSettings(), { revision: 1, settings: { CAPTCHA_TYPE: 'altcha' }, configuredSecrets: { SMTP_PASS: true } })
   store.close()
   assert.equal(readFileSync(join(dir, 'settings.sqlite')).includes('unique-test-secret'), false)
   store = openSecurityStore(dir)
@@ -28,7 +28,7 @@ test('stale writes and invalid patches do not replace settings', t => {
   const b = openSecurityStore(dir)
   t.after(() => { a.close(); b.close() })
   a.save(0, { CAPTCHA_TYPE: 'none' })
-  assert.throws(() => b.save(0, { CAPTCHA_TYPE: 'image' }), /conflict/)
+  assert.throws(() => b.save(0, { CAPTCHA_TYPE: 'altcha' }), /conflict/)
   assert.throws(() => b.save(1, { MULTI_USER: '1' }), /Invalid/)
   assert.throws(() => b.save(1, { SMTP_PORT: '99999' }), /Invalid/)
   assert.equal(b.read().value.CAPTCHA_TYPE, 'none')
@@ -68,9 +68,9 @@ test('effective validation sees merged settings and rolls back rejected transact
     }
   })
   t.after(() => store.close())
-  store.save(0, { CAPTCHA_TYPE: 'image' })
+  store.save(0, { CAPTCHA_TYPE: 'altcha' })
   assert.throws(() => store.save(1, { ENABLE_TOTP: '1' }), /Missing/)
-  assert.deepEqual(store.read(), { revision: 1, value: { CAPTCHA_TYPE: 'image' } })
+  assert.deepEqual(store.read(), { revision: 1, value: { CAPTCHA_TYPE: 'altcha' } })
   assert.equal(store.save(1, { TOTP_SECRET: 'fixture' }), 2)
   assert.equal(store.save(2, { ENABLE_TOTP: '1' }), 3)
   assert.throws(() => store.save(3, { TOTP_SECRET: '' }), /Missing/)
@@ -81,14 +81,14 @@ test('previous encrypted settings can be restored with monotonic revisions', t =
   const dir = directory(t)
   let store = openSecurityStore(dir)
   assert.throws(() => store.restore(0), /No previous/)
-  store.save(0, { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'image' })
+  store.save(0, { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'altcha' })
   store.save(1, { SMTP_PASS: 'replacement', CAPTCHA_TYPE: 'none' })
   store.close()
   store = openSecurityStore(dir)
   t.after(() => store.close())
   assert.throws(() => store.restore(1), /conflict/)
   assert.equal(store.restore(2), 3)
-  assert.deepEqual(store.read(), { revision: 3, value: { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'image' } })
+  assert.deepEqual(store.read(), { revision: 3, value: { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'altcha' } })
   assert.equal(readFileSync(join(dir, 'settings.sqlite')).includes('previous-fixture-secret'), false)
   assert.equal(store.restore(3), 4)
   assert.equal(store.read().value.SMTP_PASS, 'replacement')
@@ -98,11 +98,11 @@ test('restore validates previous settings before committing', t => {
   let reject = false
   const store = openSecurityStore(directory(t), {
     validateEffective: value => {
-      if (reject && value.CAPTCHA_TYPE === 'image') throw new Error('Rejected')
+      if (reject && value.CAPTCHA_TYPE === 'altcha') throw new Error('Rejected')
     }
   })
   t.after(() => store.close())
-  store.save(0, { CAPTCHA_TYPE: 'image' })
+  store.save(0, { CAPTCHA_TYPE: 'altcha' })
   store.save(1, { CAPTCHA_TYPE: 'none' })
   reject = true
   assert.throws(() => store.restore(2), /Rejected/)

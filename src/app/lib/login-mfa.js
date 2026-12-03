@@ -1,7 +1,8 @@
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto'
 import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
-import { makeCaptcha } from './login-captcha.js'
+import { createAltcha } from '../../../plus/captcha/altcha.js'
+import { createHCaptcha } from '../../../plus/captcha/hcaptcha.js'
 import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { createTurnstile } from '../../../plus/captcha/turnstile.js'
 import { parseTianaiTypes, parseTianaiMode, parseMfaMode } from '../../../plus/captcha/tianai-policy.js'
@@ -35,7 +36,7 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
+export function createLoginMfa (env, { altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
   const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
   const tianaiTypes = parseTianaiTypes(env.TIANAI_TYPE || 'SLIDER')
   const tianaiMode = parseTianaiMode(env.TIANAI_MODE)
@@ -47,7 +48,8 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
   const alternativeMfa = email && totp && mfaMode === 'any'
   const active = types.length > 0 || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
-  const cloudTypes = new Set(['tencent', 'geetest', 'turnstile'])
+  const cloudTypes = new Set(['tencent', 'geetest', 'turnstile', 'hcaptcha'])
+  const altcha = types.includes('altcha') ? (altchaProvider || createAltcha()) : null
   const tianai = types.includes('tianai') ? (tianaiProvider || createTianai(env)) : null
   const adapters = new Map()
   for (const provider of types.filter(p => cloudTypes.has(p))) {
@@ -55,6 +57,7 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (supplied) adapters.set(provider, supplied)
     else if (provider === 'geetest') adapters.set(provider, createGeeTest(env))
     else if (provider === 'turnstile') adapters.set(provider, createTurnstile(env))
+    else if (provider === 'hcaptcha') adapters.set(provider, createHCaptcha(env))
     else validateTencentConfig(env)
   }
   async function getCloud (provider) {
@@ -107,7 +110,10 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
           ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
           : cloudTypes.has(provider)
             ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
-            : await captchaFactory(provider)
+            : await (async () => {
+              const challenge = await altcha.generate()
+              return { answer: challenge, publicData: { type: provider, challenge } }
+            })()
         answers[key] = answer
         parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
       }
@@ -130,13 +136,13 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (required.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
       Object.keys(value).length !== required.length || !required.every(p => Object.hasOwn(value, p.key)))) return false
     // The configured list, never the browser, determines every required check.
-    // Check local factors first to avoid needless external requests.
-    for (const { provider, key } of required.filter(p => !cloudTypes.has(p.provider) && p.provider !== 'tianai')) {
-      const proof = required.length === 1 ? value : value[key]
-      const answer = entry.answers[key]
-      if (!(provider === 'image'
-        ? typeof proof === 'string' && equal(answer, proof.trim().toUpperCase())
-        : Number.isInteger(proof) && Math.abs(proof - answer) <= 4)) return false
+    // Verify local proof-of-work against the server's original challenge first.
+    for (const { key } of required.filter(p => p.provider === 'altcha')) {
+      if (cloudVerifications >= 4) return false
+      cloudVerifications++
+      try {
+        if (await altcha.verify(entry.answers[key], required.length === 1 ? value : value[key]) !== true) return false
+      } catch { return false } finally { cloudVerifications-- }
     }
     for (const { provider, key } of required.filter(p => cloudTypes.has(p.provider) || p.provider === 'tianai')) {
       const proof = required.length === 1 ? value : value[key]

@@ -50,20 +50,20 @@ test('management settings require real authentication and redact secrets', async
       assert.equal(response.status, 200)
       headers.cookie = response.headers.get('set-cookie').split(';')[0]
     }
-    assert.equal((await put(1, { CAPTCHA_TYPE: 'image' }, 'https://invalid.example')).status, 403)
+    assert.equal((await put(1, { CAPTCHA_TYPE: 'altcha' }, 'https://invalid.example')).status, 403)
     assert.equal((await put(1, { ENABLE_TOTP: '1' })).status, 400)
     assert.equal(store.read().revision, 1)
-    assert.equal((await put(1, { CAPTCHA_TYPE: 'image' })).status, 403)
+    assert.equal((await put(1, { CAPTCHA_TYPE: 'altcha' })).status, 403)
     await relogin()
-    assert.equal((await put(0, { CAPTCHA_TYPE: 'image' })).status, 409)
+    assert.equal((await put(0, { CAPTCHA_TYPE: 'altcha' })).status, 409)
     await relogin()
     assert.equal((await put(1, { ENABLE_AUTH: '0' })).status, 400)
     await relogin()
-    const saved = await put(1, { CAPTCHA_TYPE: 'image' })
+    const saved = await put(1, { CAPTCHA_TYPE: 'altcha' })
     assert.equal(saved.status, 200)
     assert.deepEqual(await saved.json(), { revision: 2, runningRevision: 0, restartRequired: true })
     assert.equal(store.read().value.SMTP_PASS, 'fixture-secret')
-    assert.equal(store.read().value.CAPTCHA_TYPE, 'image')
+    assert.equal(store.read().value.CAPTCHA_TYPE, 'altcha')
     assert.equal(env.CAPTCHA_TYPE, undefined)
     const restore = revision => fetch(path + '/restore', {
       method: 'POST',

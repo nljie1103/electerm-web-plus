@@ -1,6 +1,6 @@
-export const captchaTypes = Object.freeze(['image', 'slider', 'tianai', 'tencent', 'geetest', 'turnstile'])
+export const captchaTypes = Object.freeze(['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha'])
 
-// Keep the existing CAPTCHA_TYPE variable and single-provider API compatible.
+// All selected providers are required; removed types are invalid.
 export function parseCaptchaTypes (value = 'none') {
   if (value === '' || value === 'none') return []
   if (typeof value !== 'string') throw new TypeError('Invalid CAPTCHA_TYPE')

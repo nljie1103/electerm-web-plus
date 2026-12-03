@@ -24,7 +24,7 @@
 
 ## 多选组合与 Cloudflare Turnstile
 
-CAPTCHA_TYPE 支持逗号分隔的多个提供商，例如 image,tianai,turnstile。
+CAPTCHA_TYPE 支持逗号分隔的多个提供商，例如 altcha,tianai,turnstile。
 安全设置支持多选，空选择保存为 none。旧单选配置及单选登录接口保持兼容。
 组合由服务端确定，每个选中提供商都必须验证通过。任何缺项、额外项、失败、过期
 或重复提交都拒绝整个登录；失败后重新生成整组挑战。所有验证码通过后，仍须
@@ -56,3 +56,19 @@ SMTP 失败不影响已启用的 TOTP 路径。仅开启一种时必须通过该
 密码和已启用的 CAPTCHA 不受 MFA_MODE 影响。
 任选模式的安全性取决于较弱的验证方式，建议高安全部署保留 all。
 恢复码仅替代 TOTP，不作为独立第三种验证方式。
+
+
+## ALTCHA 与 hCaptcha
+
+ALTCHA 使用官方 widget 3.8.0 与 altcha-lib 2.10.0，完全本地部署，
+无需密钥申请。服务端保存原始签名挑战，验证客户端计算结果，限制
+并发、有效期和一次性使用。工作量证明增加自动化成本，不等于商业风控。
+
+hCaptcha 使用官方组件与 Siteverify，配置 HCAPTCHA_SITE_KEY 和 HCAPTCHA_SECRET_KEY，
+密钥不返回浏览器。请使用真实站点密钥并在 hCaptcha 后台配置域名白名单。
+服务端校验时提交预期 sitekey，并拒绝错误、重复及过期票据。
+hCaptcha 与 Turnstile 的同源 iframe 不构成安全隔离边界。
+官方文档：https://docs.hcaptcha.com/ 。真实账户与域名需联调。
+
+旧 image、slider 类型及其三个依赖已删除，不提供兼容迁移。
+旧配置包含已删除类型时启动失败；新安装使用新类型或明确选择 none。

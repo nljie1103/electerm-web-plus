@@ -276,7 +276,7 @@ export default auto(function Login ({ store }) {
                   />
                 </Space.Compact>
                 {captchaEnabled && (
-                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} onSubmit={handleSubmit} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}

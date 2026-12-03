@@ -38,16 +38,16 @@ test('Turnstile verifies only official Siteverify success for expected hostname 
 })
 
 test('combined policy rejects duplicates unknown types and mixed none; secret remains redacted', t => {
-  assert.deepEqual(parseCaptchaTypes('image,turnstile'), ['image', 'turnstile'])
-  for (const bad of ['none,image', 'image,image', 'image,unknown', 'image,', 'image, slider']) assert.throws(() => parseCaptchaTypes(bad), /Invalid/)
-  assert.throws(() => createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'image,turnstile' }), /Invalid Turnstile/)
+  assert.deepEqual(parseCaptchaTypes('altcha,turnstile'), ['altcha', 'turnstile'])
+  for (const bad of ['none,altcha', 'altcha,altcha', 'altcha,unknown', 'altcha,', 'altcha, hcaptcha', 'image', 'slider']) assert.throws(() => parseCaptchaTypes(bad), /Invalid/)
+  assert.throws(() => createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'altcha,turnstile' }), /Invalid Turnstile/)
   const dir = mkdtempSync(join(tmpdir(), 'plus-combined-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const store = openSecurityStore(dir)
   t.after(() => store.close())
-  store.save(0, { CAPTCHA_TYPE: 'image,turnstile', ...cf })
+  store.save(0, { CAPTCHA_TYPE: 'altcha,turnstile', ...cf })
   const saved = store.publicSettings()
-  assert.equal(saved.settings.CAPTCHA_TYPE, 'image,turnstile')
+  assert.equal(saved.settings.CAPTCHA_TYPE, 'altcha,turnstile')
   assert.equal(saved.settings.TURNSTILE_SECRET_KEY, undefined)
   assert.equal(saved.configuredSecrets.TURNSTILE_SECRET_KEY, true)
 })
@@ -56,10 +56,10 @@ test('multi CAPTCHA requires exact configured set, each proof and a fresh batch 
   const app = express()
   app.use(express.json())
   let calls = 0
-  const auth = createBrowserAuth({ ENABLE_AUTH: '1', SERVER_PASS: 'fixture-password', HOST: '127.0.0.1', CAPTCHA_TYPE: 'image,slider,turnstile' }, '', {
+  const auth = createBrowserAuth({ ENABLE_AUTH: '1', SERVER_PASS: 'fixture-password', HOST: '127.0.0.1', CAPTCHA_TYPE: 'altcha,hcaptcha,turnstile' }, '', {
     mfaOptions: {
-      captchaFactory: async type => ({ answer: type === 'image' ? 'ABCDE' : 90, publicData: { type } }),
-      cloudProviders: { turnstile: { publicConfig: { sitekey: 'fixture-public-key' }, verify: async (p, ip, id) => { calls++; return p.token === 'valid-' + id } } }
+      altchaProvider: { generate: async () => ({ signature: 'fixture' }), verify: async (c, p) => p.payload === 'fixture' },
+      cloudProviders: { hcaptcha: { publicConfig: {}, verify: async p => p.token.startsWith('hc-') }, turnstile: { publicConfig: { sitekey: 'fixture-public-key' }, verify: async (p, ip, id) => { calls++; return p.token === 'valid-' + id } } }
     }
   })
   app.post('/captcha', auth.captcha)
@@ -73,18 +73,18 @@ test('multi CAPTCHA requires exact configured set, each proof and a fresh batch 
     const r = await post('/captcha', {})
     assert.equal(r.status, 200)
     const c = await r.json()
-    assert.deepEqual(c.challenges.map(p => p.type), ['image', 'slider', 'turnstile'])
+    assert.deepEqual(c.challenges.map(p => p.type), ['altcha', 'hcaptcha', 'turnstile'])
     assert.equal(c.challenges[2].cdata, c.id)
     assert.notEqual(c.challenges[0].id, c.challenges[1].id)
     return c
   }
   const login = (c, answers) => post('/login', { password: 'fixture-password', captchaId: c.id, captchaAnswer: answers })
-  const good = c => ({ image: 'ABCDE', slider: 90, turnstile: { token: 'valid-' + c.id } })
+  const good = c => ({ altcha: { payload: 'fixture' }, hcaptcha: { token: 'hc-' + c.id }, turnstile: { token: 'valid-' + c.id } })
   let c = await challenge()
-  assert.equal((await login(c, { image: 'ABCDE' })).status, 401)
+  assert.equal((await login(c, { altcha: { payload: 'fixture' } })).status, 401)
   assert.equal((await login(c, good(c))).status, 401)
   c = await challenge()
-  assert.equal((await login(c, { ...good(c), slider: 5 })).status, 401)
+  assert.equal((await login(c, { ...good(c), altcha: { payload: 'wrong' } })).status, 401)
   assert.equal(calls, 0)
   c = await challenge()
   assert.equal((await login(c, { ...good(c), turnstile: { token: 'wrong' } })).status, 401)

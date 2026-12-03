@@ -10,7 +10,7 @@ const fields = [
   ['TOTP_SECRET', 'secret'],
   ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
   ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret'],
-  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME']
+  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME'], ['HCAPTCHA_SITE_KEY'], ['HCAPTCHA_SECRET_KEY', 'secret']
 ]
 
 export default function SecuritySettings () {
@@ -208,7 +208,7 @@ export default function SecuritySettings () {
               <div style={{ width: '100%' }}>
                 <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
                 <Select
-                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['image', 'slider', 'tianai', 'tencent', 'geetest', 'turnstile'].map(value => ({ value, label: value }))} onChange={values => {
+                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha'].map(value => ({ value, label: value }))} onChange={values => {
                     setPatch(previous => {
                       const next = { ...previous, CAPTCHA_TYPE: values.join(',') || 'none' }
                       if (!values.includes('tianai') && next.TIANAI_TYPE === '') delete next.TIANAI_TYPE
@@ -282,7 +282,7 @@ export default function SecuritySettings () {
           {captchaTest && (
             <Space direction='vertical' style={{ width: '100%' }}>
               <Alert type='info' message={t('Complete the challenge, then test server verification. This does not change your login policy.', '完成挑战后测试服务端验证，不会改变当前登录策略。')} />
-              <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ captchaLabel: t('CAPTCHA', '图形验证码'), sliderLabel: t('Slider', '滑块验证码'), refreshCaptcha: t('Retry', '重试') }} />
+              <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
               <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
               <Button onClick={clearCaptchaTest} disabled={busy}>{t('Cancel test', '取消测试')}</Button>
             </Space>
