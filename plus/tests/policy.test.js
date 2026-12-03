@@ -29,6 +29,7 @@ test('new snapshot removes revoked grants and defaults to deny', async () => {
 })
 test('policy builder refuses malformed or wildcard policy entries', async () => {
   await assert.rejects(buildPolicy({ grants: [{ ...grants[0], resourceId: '*' }] }), /Invalid policy grant/)
+  await assert.rejects(buildPolicy({ grants: [{ ...grants[0], resourceId: 'vps1' + String.fromCharCode(10) }] }), /Invalid policy grant/)
   await assert.rejects(buildPolicy({ grants: [{ ...grants[0], action: 'unknown' }] }), /Invalid policy grant/)
   await assert.rejects(buildPolicy({ memberships: [{ userId: 'role:operator', roleId: 'operator' }] }), /Invalid policy subject/)
 })

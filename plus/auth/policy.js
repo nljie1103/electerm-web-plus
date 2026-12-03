@@ -14,7 +14,7 @@ e = some(where (p.eft == allow))
 m = (r.sub == p.sub || g(r.sub, p.sub)) && r.obj == p.obj && r.act == p.act
 `
 
-const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 128 && !/[^a-zA-Z0-9_-]/.test(id)
 
 function subject (kind, id) {
   if (!['user', 'role'].includes(kind) || !validId(id)) throw new TypeError('Invalid policy subject')

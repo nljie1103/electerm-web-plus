@@ -153,3 +153,10 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   SSH dispatcher integration yet; never serialize resolved secrets to clients.
   Focused regression 53/53 passed. Policy refresh/revocation must be integrated
   before live multi-user operation. Key and DB require protected backups.
+
+- Added private SQLite policy snapshots with atomic revision and audit updates.
+  Casbin is rebuilt before a commit; checks refresh across store handles and
+  deny on stale policy revision or inactive/stale account version. Integration
+  test uses actual account, policy and vault stores: grants resolve credentials,
+  revoked grants and disabled accounts deny. No role-management browser API or
+  upstream dispatcher wiring yet. Focused regression 54/54 passed.
