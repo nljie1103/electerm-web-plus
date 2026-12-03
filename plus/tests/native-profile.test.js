@@ -1,0 +1,36 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openNativeProfiles, nativeBookmarkProjection } from '../auth/native-profile.js'
+
+test('native personal settings and data are isolated, durable and deny shared mutations and unrestricted RPC', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'plus-native-profile-'))
+  let store = openNativeProfiles(dir)
+  t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }) })
+  const inventory = nativeBookmarkProjection({ bookmarks: [{ id: 'ssh-one', resourceId: 'resource-one', title: 'fixture', host: 'fixture.example.test', port: 22, username: 'fixture', terminal: true, authType: 'password', password: 'fixture-secret' }], groups: [] })
+  const other = nativeBookmarkProjection({ bookmarks: [], groups: [] })
+  const rpc = (owner, func, args = [], data = inventory) => store.rpc(owner, func, args, data)
+  const init = await rpc('alice', 'loadInitData', [['bookmarks', 'bookmarkGroups', 'terminalThemes', 'quickCommands']])
+  assert.equal(init.tables.bookmarks.rows.length, 1)
+  assert.equal(JSON.stringify(init).includes('fixture-secret'), false)
+  assert.equal(init.tables.terminalThemes.rows.length, 2)
+  assert.deepEqual(init.tables.bookmarkGroups.rows[0].bookmarkIds, ['ssh-one'])
+  await rpc('alice', 'saveUserConfig', [{ theme: 'defaultLight', fontSize: 19, enableGlobalProxy: true, host: 'other', tokenElecterm: 'not-stored' }])
+  assert.equal(store.config('alice').theme, 'defaultLight')
+  assert.equal(store.config('alice').fontSize, 19)
+  assert.equal(store.config('alice').enableGlobalProxy, false)
+  assert.equal(store.config('alice').tokenElecterm, undefined)
+  assert.equal(store.config('bob').theme, 'default')
+  await rpc('alice', 'dbAction', ['quickCommands', 'insert', { _id: 'private-cmd', name: 'Alice only', command: 'echo fixture' }])
+  assert.equal((await rpc('bob', 'dbAction', ['quickCommands', 'findOne', { _id: 'private-cmd' }], other)), null)
+  assert.deepEqual(await rpc('bob', 'dbAction', ['bookmarks', 'find', {}], other), [])
+  await assert.rejects(rpc('alice', 'dbAction', ['bookmarks', 'remove', { _id: 'ssh-one' }]))
+  await assert.rejects(rpc('alice', 'dbAction', ['data', 'update', { _id: 'userConfig' }, { $set: { value: 'bad' } }]))
+  for (const name of ['AIchat', 'runWidget', 'watchFile', 'getStorageKey', 'constructor']) await assert.rejects(rpc('alice', name))
+  store.close()
+  store = openNativeProfiles(dir)
+  assert.equal(store.config('alice').theme, 'defaultLight')
+  assert.equal((await rpc('alice', 'dbAction', ['quickCommands', 'findOne', { _id: 'private-cmd' }])).name, 'Alice only')
+})

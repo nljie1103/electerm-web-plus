@@ -449,3 +449,30 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   the wrong-password diagnostic; live account passwords were not inspected
   or reset. Actual production failure category remains to be confirmed on
   the next user sign-in.
+
+## v6.0.6-plus.60 — Native Electerm member workspace preview
+
+- Add an optional /member/native entry from the existing member workspace.
+  It renders the same upstream index and native Electerm renderer as the
+  administrator; no new theme, settings, or terminal renderer is built.
+- The common-channel adapter handles explicitly supported operations through
+  authenticated member HTTP endpoints, never the global administrator RPC.
+  Personal SQLite profiles persist upstream-format themes, configuration,
+  quick commands, triggers and histories under the authenticated account ID.
+  Native bookmarks and nested groups are projected from current ACLs, with
+  credentials omitted and shared writes denied in the preview. Original
+  server and admin data are not modified. Renderer browser state is transient
+  in this preview rather than loading existing administrator tab snapshots.
+- Native SSH UI bridge resolves the current authorized bookmark ID and uses
+  the existing restricted member transport. Direct remote SSH with the native
+  bridge has not yet been validated end-to-end. Native SFTP, AI provider
+  requests, widget execution, global network/filesystem operations and
+  delegated native bookmark mutations are not enabled in this preview.
+  Existing /member remains usable as a compatibility workspace.
+- 178 focused tests passed. Actual Chromium loaded the upstream renderer,
+  saw the assigned bookmark and both default themes, rejected admin access,
+  changed the native store theme to defaultLight, and retained it after
+  reload (body background RGB 237,237,237). The test used an isolated database.
+  All personal-data/ACL tests use synthetic accounts. Native SSH and SFTP,
+  AI capability isolation, and a unified native login require further
+  acceptance before the compatibility renderer can be retired.

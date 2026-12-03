@@ -9,6 +9,7 @@ import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
 import { wsRoutes } from '../routes/ws.js'
+import { index } from '../lib/view.js'
 import { httpRoutes } from '../routes/http.js'
 import { applyExtensions } from '../lib/extensions.js'
 import morgan from 'morgan'
@@ -114,6 +115,12 @@ export async function createApp () {
     res.set('Cache-Control', 'no-store')
     if (auth.hasAdminSession(req)) return res.status(409).type('text/plain').send('请退出管理员账户，或在无痕窗口打开普通用户登录。 / Sign out of the administrator account or open member sign-in in a private browser window.')
     res.render('member', { isDev, basePath, version: packInfo.version })
+  })
+  app.get('/member/native', (req, res) => {
+    if (!memberRuntime?.enabled()) return res.sendStatus(404)
+    if (auth.hasAdminSession(req)) return res.sendStatus(409)
+    res.locals.memberNativePreview = true
+    return index(req, res)
   })
   httpRoutes(app, auth)
   wsRoutes(app, auth)

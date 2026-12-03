@@ -383,7 +383,7 @@ function Workspace ({ data, refresh, logout }) {
     <main className='member-workspace'>
       <header className='member-topbar'>
         <div className='member-brand'>electerm<span>web</span></div>
-        <Space wrap><Tag>{data.username}</Tag><Button onClick={refresh}>{t('Refresh', '刷新')}</Button><Button onClick={logout}>{t('Sign out', '退出登录')}</Button></Space>
+        <Space wrap><Tag>{data.username}</Tag><Button href={window.et.url('/member/native')}>{t('Native Electerm preview', '原版工作台预览')}</Button><Button onClick={refresh}>{t('Refresh', '刷新')}</Button><Button onClick={logout}>{t('Sign out', '退出登录')}</Button></Space>
       </header>
       <div className='member-main'>
         <aside className='member-sidebar'>

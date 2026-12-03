@@ -141,6 +141,9 @@ export async function index (req, res) {
       'reload'
     ]
   }
+  if (res.locals.memberNativePreview) {
+    Object.assign(data, { memberNativePreview: true, hasNodePty: false, needMigrate: false, plusSecuritySettings: false, disableAIFeature: true, home: '', sessionLogPath: '', widgetLogPath: '', iconDir: '', sysMenus: ['bookmarks', 'openSetting', 'layout', 'openAbout', 'reload'] })
+  }
   data._global = copy(data)
   res.set('Cache-Control', 'no-store')
   res.render('index', data)

@@ -183,7 +183,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   }
 
   useEffect(() => {
-    if (authChecked && !logined && window.et.authEnabled) refreshCaptcha(true)
+    if (authChecked && !logined && window.et.authEnabled && !window.et.memberNativePreview) refreshCaptcha(true)
   }, [authChecked, logined])
 
   const restart = () => {
@@ -364,7 +364,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   if (!authChecked) {
     return withLoginTheme(renderLoading(), mode)
   } else if (!logined) {
-    if (window.et.authEnabled) return withLoginTheme(renderLogin(), mode)
+    if (window.et.authEnabled && !window.et.memberNativePreview) return withLoginTheme(renderLogin(), mode)
     return withLoginTheme(
       <div className='login-plain'>
         <p role='alert'>{t.loadFailed}</p>

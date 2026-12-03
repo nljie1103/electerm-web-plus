@@ -1,3 +1,4 @@
+import { openNativeProfiles, nativeBookmarkProjection } from './native-profile.js'
 // A separate restricted member application. No member cookie is accepted
 // by the administrator's legacy HTTP, WebSocket or global RPC dispatchers.
 import { randomBytes } from 'node:crypto'
@@ -45,7 +46,8 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       const sessions = createAccountSessions({ accounts, policy })
       const catalog = createBookmarkCatalog(dbAction, grantKey)
       const runtime = runtimeFactory({ dbAction, grantKey, sessions, policy })
-      return { accounts, policy, factors, sessions, catalog, runtime, edit: createMemberBookmarkEditor(dbAction, bookmarkWrite, grantKey) }
+      const nativeProfiles = openNativeProfiles(dataDirectory)
+      return { accounts, policy, factors, sessions, catalog, runtime, nativeProfiles, edit: createMemberBookmarkEditor(dbAction, bookmarkWrite, grantKey) }
     })().catch(err => { opening = undefined; throw err })
     return opening
   }
@@ -209,7 +211,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     if (!principal || !enabled) return res.sendStatus(401)
     await fn(req, res, { ...state, sid, origin, principal })
   })
-  app.post(path + '/status', authorized(async (req, res, { accounts, policy, sessions, catalog, sid, origin, principal }) => {
+  async function memberInventory ({ accounts, policy, sessions, catalog, sid, origin, principal }) {
     const revision = policy.read().revision
     const inventory = await catalog()
     const bookmarks = []
@@ -225,7 +227,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       }
       bookmarks.push({ ...row, connect: terminal || sftp.includes('sftp:list'), terminal, sftp, canEdit: writable && await policy.canAccess(principal, 'resource:update', row.resourceId), canDelete: writable && await policy.canAccess(principal, 'resource:delete', row.resourceId) })
     }
-    if (!enabled || !sessions.principal(sid, origin, false) || revision !== policy.read().revision) return res.sendStatus(409)
+    if (!enabled || !sessions.principal(sid, origin, false) || revision !== policy.read().revision) throw new Error('Member inventory changed')
     const ids = new Set(bookmarks.map(row => row.resourceId))
     const groups = inventory.groups.map(row => ({ ...row, resourceIds: row.resourceIds.filter(id => ids.has(id)) }))
     // Show group names only when they contain an authorized bookmark.
@@ -235,8 +237,23 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       changed = false
       for (const row of groups) if (!visible.has(row.id) && row.childIds.some(id => visible.has(id))) { visible.add(row.id); changed = true }
     }
-    res.json({ username: accounts.get(principal.id).name, canCreate, bookmarks, groups: groups.filter(row => visible.has(row.id)).map(row => ({ ...row, childIds: row.childIds.filter(id => visible.has(id)) })) })
+    return { username: accounts.get(principal.id).name, canCreate, bookmarks, groups: groups.filter(row => visible.has(row.id)).map(row => ({ ...row, childIds: row.childIds.filter(id => visible.has(id)) })) }
+  }
+  app.post(path + '/status', authorized(async (req, res, state) => {
+    res.json(await memberInventory(state))
   }, false))
+  app.post(path + '/native/config', authorized((req, res, state) => {
+    res.json({ config: state.nativeProfiles.config(state.principal.id), fsConstants: {}, env: {}, osInfoData: [], sep: '/', transferKeys: [] })
+  }))
+  app.post(path + '/native/rpc', authorized(async (req, res, state) => {
+    if (!exact(req.body, ['func', 'args']) || typeof req.body.func !== 'string' || !Array.isArray(req.body.args)) return res.sendStatus(400)
+    try {
+      const inventory = ['loadInitData', 'dbAction'].includes(req.body.func) ? nativeBookmarkProjection(await memberInventory(state)) : { bookmarks: [], bookmarkGroups: [] }
+      const data = await state.nativeProfiles.rpc(state.principal.id, req.body.func, req.body.args, inventory)
+      if (!enabled || !state.sessions.principal(state.sid, state.origin, false)) return res.sendStatus(401)
+      res.json({ data })
+    } catch { res.status(403).json({ error: 'native-operation-unavailable' }) }
+  }))
   for (const operation of ['create', 'update', 'delete']) {
     app.post(path + '/bookmarks/' + operation, authorized(async (req, res, state) => {
       if (!await bookmarkWriteAvailable()) return res.sendStatus(409)

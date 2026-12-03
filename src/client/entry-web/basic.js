@@ -6,6 +6,7 @@ import '../web-components/style-overide.styl'
 import '../electerm-react/css/mobile.styl'
 import '../web-components/web-api.js'
 import '../web-components/web-pre.js'
+import { installMemberNativeBridge } from '../web-components/member-native-bridge.js'
 import { get as _get } from 'lodash-es'
 
 const { isDev, version, cdn } = window.et
@@ -79,6 +80,7 @@ async function load () {
     const str = _get(lang, `[${txt}]`) || txt
     return window.capitalizeFirstLetter(str)
   }
+  if (window.et.memberNativePreview) installMemberNativeBridge()
   await loadWorker()
   window.worker.addEventListener('message', event => {
     if (event.data?.action === 'session-ended') window.location.reload()

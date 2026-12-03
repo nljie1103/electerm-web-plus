@@ -1,3 +1,4 @@
+import { memberRequest } from './member-native-bridge.js'
 import Fetch from '../electerm-react/common/fetch.jsx'
 import { initWsCommon } from '../electerm-react/common/fetch-from-server.js'
 
@@ -5,9 +6,11 @@ export default Store => {
   Store.prototype.getConstants = async function () {
     const { store } = window
     store.fetchingUser = true
-    const res = await Fetch.get(window.et.url('/api/get-constants'), null, {
-      handleErr: console.log
-    })
+    const res = window.et.memberNativePreview
+      ? await memberRequest('/native/config').catch(() => null)
+      : await Fetch.get(window.et.url('/api/get-constants'), null, {
+        handleErr: console.log
+      })
     if (res) {
       Object.assign(window.pre, res)
       window.reqs.fs.constants = window.pre.fsConstants
