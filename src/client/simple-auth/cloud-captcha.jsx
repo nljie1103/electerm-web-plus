@@ -22,8 +22,21 @@ const config = ${config};
 const start = document.getElementById('start');
 const status = document.getElementById('status');
 start.textContent = config.language === 'zh' ? '开始验证' : 'Start verification';
-const send = (kind, proof) => parent.postMessage({nonce: config.nonce, kind, proof}, '*');
+let settled = false;
+let timer;
+const send = (kind, proof) => {
+  if (settled) return;
+  settled = true;
+  clearTimeout(timer);
+  start.disabled = true;
+  parent.postMessage({nonce: config.nonce, kind, proof}, '*');
+};
 const fail = () => { status.textContent = config.language === 'zh' ? '验证加载失败，请刷新' : 'Verification unavailable; refresh'; send('error'); };
+const ready = () => { if (!settled) { clearTimeout(timer); start.disabled = false; } };
+const launch = fn => () => {
+  if (settled) return;
+  try { fn(); } catch { fail(); }
+};
 const script = document.createElement('script');
 if (config.provider === 'tianai') {
   const css = document.createElement('link');
@@ -34,8 +47,9 @@ if (config.provider === 'tianai') {
 
 script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : 'https://static.geetest.com/v4/gt4.js';
 script.onerror = fail;
-const timer = setTimeout(fail, 15000);
+timer = setTimeout(fail, 15000);
 script.onload = () => {
+  if (settled) return;
   try {
     if (config.provider === 'tianai') {
       const root = document.createElement('div');
@@ -54,32 +68,33 @@ script.onload = () => {
         send('proof', track);
       };
       const tac = new TAC(tacConfig, {logoUrl: null});
-      start.onclick = () => { start.disabled = true; tac.init(); };
-      clearTimeout(timer);
-      start.disabled = false;
+      start.onclick = launch(() => { start.disabled = true; tac.init(); });
+      ready();
     } else if (config.provider === 'tencent') {
       const captcha = new TencentCaptcha(config.id, res => {
         if (res && res.ret === 0 && typeof res.ticket === 'string' && !res.ticket.startsWith('trerror') && typeof res.randstr === 'string') {
           start.disabled = true; send('proof', {ticket: res.ticket, randstr: res.randstr});
         } else if (res && res.ret === 0) fail();
       }, {});
-      start.onclick = () => captcha.show();
-      clearTimeout(timer);
-      start.disabled = false;
-    } else {
+      start.onclick = launch(() => captcha.show());
+      ready();
+    } else if (config.provider === 'geetest') {
       initGeetest4({captchaId: config.id, product: 'bind', protocol: 'https://', language: config.language === 'zh' ? 'zho' : 'eng'}, captcha => {
-        captcha.onReady(() => {clearTimeout(timer); start.disabled = false;});
+        captcha.onReady(ready);
         captcha.onSuccess(() => {
           const v = captcha.getValidate();
           if (!v) return fail();
           const proof = {};
-          for (const k of ['lot_number','captcha_output','pass_token','gen_time']) proof[k] = v[k];
+          for (const k of ['lot_number','captcha_output','pass_token','gen_time']) {
+            if (typeof v[k] !== 'string' || !v[k]) return fail();
+            proof[k] = v[k];
+          }
           start.disabled = true; send('proof', proof);
         });
         captcha.onError(fail);
-        start.onclick = () => captcha.showCaptcha();
+        start.onclick = launch(() => captcha.showCaptcha());
       });
-    }
+    } else fail();
   } catch { fail(); }
 };
 document.head.appendChild(script);
@@ -106,7 +121,16 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
       }
     }
     window.addEventListener('message', receive)
-    return () => window.removeEventListener('message', receive)
+    const expiry = window.setTimeout(() => {
+      if (frame.current) {
+        setFailed(true)
+        handlers.current.onError()
+      }
+    }, 120000)
+    return () => {
+      window.clearTimeout(expiry)
+      window.removeEventListener('message', receive)
+    }
   }, [nonce, challenge.type])
   const doc = useMemo(() => frameDocument(challenge, nonce, lang), [challenge, nonce, lang])
   return (

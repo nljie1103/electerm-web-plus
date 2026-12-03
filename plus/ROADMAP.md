@@ -221,3 +221,15 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   isolated frame; live proof test must be verified before full acceptance.
   Host-only service URL/token; type selectable in security settings.
   Focused tests 63/63, Java 21 Maven and Node 24 Vite builds passed.
+
+- v6.0.6-plus.24: Tencent and GeeTest synchronous credential validation,
+  exact proof fields, control-character rejection, bounded SDK initialization
+  and stale callback protection. Added staged CAPTCHA end-to-end test UI/API
+  for all three official providers, with fresh login, saved revision,
+  session binding and one-use verification; no login-policy mutation.
+  Actual official Tencent/GeeTest scripts returned HTTP 200; live provider
+  verification remains contingent on real application credentials/domain.
+  Tianai POW WebAssembly compatibility verified in Chromium: official proof
+  accepted by the actual Java service and production Electerm login succeeded.
+  Focused regression 67/67 passed. Cloud provider tests use fixture adapters,
+  not live production credentials.

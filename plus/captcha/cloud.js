@@ -1,18 +1,25 @@
 import { createHmac } from 'node:crypto'
 import { isIP } from 'node:net'
 
-const nonempty = (value, max = 4096) => typeof value === 'string' && value.length > 0 && value.length <= max
+const nonempty = (value, max = 4096) => typeof value === 'string' && value.length > 0 && value.length <= max && !Array.from(value).some(char => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)
+const objectProof = proof => proof && typeof proof === 'object' && !Array.isArray(proof)
+export function validateTencentConfig (config) {
+  const { TENCENT_APP_ID: id, TENCENT_APP_SECRET: appSecret, TENCENT_SECRET_ID: secretId, TENCENT_SECRET_KEY: secretKey } = config
+  if (typeof id !== 'string' || id.length > 15 || !id || /[^0-9]/.test(id) || !Number.isSafeInteger(Number(id)) || +id < 1 ||
+    ![appSecret, secretId, secretKey].every(value => nonempty(value, 256))) throw new TypeError('Invalid Tencent CAPTCHA configuration')
+  return { id, appSecret, secretId, secretKey }
+}
 const geetestFields = ['lot_number', 'captcha_output', 'pass_token', 'gen_time']
 
 // Server-side adapters only; login challenge binding and request limits are
 // required at the caller. Do not activate a provider from frontend success alone.
 export function createGeeTest (config, request = globalThis.fetch) {
   const { GEETEST_ID: id, GEETEST_KEY: key } = config
-  if (!nonempty(id, 128) || !nonempty(key, 256)) throw new TypeError('Invalid GeeTest configuration')
+  if (!nonempty(id, 128) || /[^a-zA-Z0-9_-]/.test(id) || !nonempty(key, 256)) throw new TypeError('Invalid GeeTest configuration')
   return Object.freeze({
     publicConfig: { provider: 'geetest', captchaId: id },
     async verify (proof) {
-      if (!proof || !geetestFields.every(field => nonempty(proof[field])) ||
+      if (!objectProof(proof) || Object.keys(proof).length !== geetestFields.length || !geetestFields.every(field => Object.hasOwn(proof, field) && nonempty(proof[field])) ||
         !/^\d{1,16}$/.test(proof.gen_time)) return false
       const url = new URL('https://gcaptcha4.geetest.com/validate')
       url.searchParams.set('captcha_id', id)
@@ -31,11 +38,7 @@ export function createGeeTest (config, request = globalThis.fetch) {
 }
 
 export async function createTencent (config, suppliedClient) {
-  const { TENCENT_APP_ID: id, TENCENT_APP_SECRET: appSecret, TENCENT_SECRET_ID: secretId, TENCENT_SECRET_KEY: secretKey } = config
-  if (!/^\d{1,15}$/.test(id || '') || !Number.isSafeInteger(Number(id)) || +id < 1 ||
-      ![appSecret, secretId, secretKey].every(value => nonempty(value, 256))) {
-    throw new TypeError('Invalid Tencent CAPTCHA configuration')
-  }
+  const { id, appSecret, secretId, secretKey } = validateTencentConfig(config)
   const client = suppliedClient || await (async () => {
     const { default: sdk } = await import('tencentcloud-sdk-nodejs-captcha')
     return new sdk.captcha.v20190722.Client({
@@ -47,7 +50,7 @@ export async function createTencent (config, suppliedClient) {
   return Object.freeze({
     publicConfig: { provider: 'tencent', captchaAppId: id },
     async verify (proof, peerIp) {
-      if (!proof || !nonempty(proof.ticket) || !nonempty(proof.randstr, 256) ||
+      if (!objectProof(proof) || Object.keys(proof).length !== 2 || !Object.hasOwn(proof, 'ticket') || !Object.hasOwn(proof, 'randstr') || !nonempty(proof.ticket) || !nonempty(proof.randstr, 256) ||
           proof.ticket.startsWith('trerror') || !isIP(peerIp)) return false
       try {
         const result = await client.DescribeCaptchaResult({

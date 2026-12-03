@@ -3,7 +3,7 @@ import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
 import { createTianai } from '../../../plus/captcha/tianai.js'
-import { createGeeTest, createTencent } from '../../../plus/captcha/cloud.js'
+import { createGeeTest, createTencent, validateTencentConfig } from '../../../plus/captcha/cloud.js'
 
 const minute = 60_000
 const maxEntries = 1024
@@ -44,8 +44,7 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
   // Resolve the SDK lazily and retain startup validation for the synchronous provider.
   let adapter = cloudProvider
   if (isCloud && !adapter && type === 'geetest') adapter = createGeeTest(env)
-  if (type === 'tencent' && !adapter && (!env.TENCENT_APP_ID || !env.TENCENT_APP_SECRET ||
-    !env.TENCENT_SECRET_ID || !env.TENCENT_SECRET_KEY)) throw new Error('Missing Tencent CAPTCHA configuration')
+  if (type === 'tencent' && !adapter) validateTencentConfig(env)
   async function getCloud () {
     if (!adapter && type === 'tencent') adapter = await createTencent(env)
     return adapter

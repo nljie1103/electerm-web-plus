@@ -59,3 +59,17 @@ test('actual Tencent SDK can initialize without network access', async () => {
   const adapter = await createTencent(tc)
   assert.equal(adapter.publicConfig.captchaAppId, '123')
 })
+
+test('Tencent and GeeTest reject malformed IDs and hidden control characters before any request', async () => {
+  for (const id of ['0', '123\n', 'abc', '1234567890123456']) {
+    await assert.rejects(createTencent({ ...tc, TENCENT_APP_ID: id }), /Invalid Tencent/)
+  }
+  await assert.rejects(createTencent({ ...tc, TENCENT_SECRET_KEY: 'bad\nkey' }), /Invalid Tencent/)
+  assert.throws(() => createGeeTest({ ...geeConfig, GEETEST_ID: '<script>' }), /Invalid GeeTest/)
+  const gee = createGeeTest(geeConfig, async () => { throw new Error('should never call') })
+  assert.equal(await gee.verify({ ...proof, extra: 'ignored' }), false)
+  assert.equal(await gee.verify({ ...proof, gen_time: '123\n' }), false)
+  const adapter = await createTencent(tc, { DescribeCaptchaResult: async () => ({ CaptchaCode: 1 }) })
+  assert.equal(await adapter.verify({ ticket: 'ticket', randstr: 'abc\n' }, '192.0.2.1'), false)
+  assert.equal(await adapter.verify({ ticket: 'ticket', randstr: 'abc', extra: true }, '192.0.2.1'), false)
+})

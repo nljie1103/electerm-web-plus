@@ -1,13 +1,61 @@
+import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest } from './smtp.js'
 import { openSecurityStore } from './store.js'
 
 // Settings are staged for restart; never mutate the running authentication policy.
-export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest } = {}) {
+export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest, createCaptchaTest = createLoginMfa } = {}) {
   if (!env.PLUS_SECURITY_DIR || env.PLUS_SECURITY_RECOVERY === '1' || runningRevision === null) return
   const directory = env.PLUS_SECURITY_DIR
   let lastMailTest = 0
   let testingMail = false
+  let captchaTest = null
+  let lastCaptchaTest = 0
+  const cookieBinding = req => createHash('sha256').update(req.headers.cookie || '').digest('hex')
+  const testPath = '/api/plus/security-settings/captcha-test'
+  const testProviders = new Set(['tianai', 'tencent', 'geetest'])
+  app.post(testPath + '/challenge', auth.requireFreshManagementSession, async (req, res) => {
+    if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
+      !Number.isSafeInteger(body.revision) || body.revision < 0) return res.sendStatus(400)
+    if (Date.now() - lastCaptchaTest < 15000) return res.set('Retry-After', '15').sendStatus(429)
+    let store
+    let mfa
+    try {
+      store = openSecurityStore(directory)
+      const saved = store.read()
+      if (saved.revision !== body.revision) return res.sendStatus(409)
+      const effective = { ...bootstrapEnv, ...saved.value }
+      if (!testProviders.has(effective.CAPTCHA_TYPE)) return res.sendStatus(400)
+      mfa = createCaptchaTest(effective)
+    } catch {
+      return res.sendStatus(503)
+    } finally { store?.close() }
+    lastCaptchaTest = Date.now()
+    captchaTest = { mfa, revision: body.revision, binding: cookieBinding(req), expires: Date.now() + 120000 }
+    try { await mfa.challenge(req, res) } catch { captchaTest = null; if (!res.headersSent) res.sendStatus(503) }
+  })
+  app.post(testPath + '/verify', auth.requireManagementSession, async (req, res) => {
+    if (!req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3 ||
+      !Object.hasOwn(body, 'captchaId') || !Object.hasOwn(body, 'captchaAnswer') ||
+      !Number.isSafeInteger(body.revision)) return res.sendStatus(400)
+    const entry = captchaTest
+    if (!entry || entry.binding !== cookieBinding(req) || entry.expires <= Date.now() || entry.revision !== body.revision) return res.sendStatus(409)
+    // Consume before asynchronous verification; a test never creates a login session.
+    captchaTest = null
+    let store
+    try {
+      store = openSecurityStore(directory)
+      if (store.read().revision !== entry.revision) return res.sendStatus(409)
+    } catch { return res.sendStatus(503) } finally { store?.close() }
+    try {
+      if (await entry.mfa.verifyCaptcha(req, Date.now()) !== true) return res.sendStatus(401)
+      res.json({ verified: true, revision: entry.revision })
+    } catch { res.sendStatus(503) }
+  })
   app.get('/api/plus/security-settings', auth.requireManagementSession, (req, res) => {
     let store
     try {

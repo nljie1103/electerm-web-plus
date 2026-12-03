@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import { Alert, Button, Checkbox, Input, Modal, QRCode, Select, Space } from 'antd'
 import { Secret, TOTP } from 'otpauth'
 import { SafetyOutlined } from '@ant-design/icons'
+import CloudCaptcha from './cloud-captcha.jsx'
 
 const fields = [
   ['CAPTCHA_TYPE', ['none', 'image', 'slider', 'tianai', 'tencent', 'geetest']],
@@ -21,10 +22,13 @@ export default function SecuritySettings () {
   const [totpProof, setTotpProof] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState([])
   const [auditEntries, setAuditEntries] = useState(null)
+  const [captchaTest, setCaptchaTest] = useState(null)
+  const [captchaProof, setCaptchaProof] = useState(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
-  const clearDraft = () => { setPatch({}); setTotpProof('') }
+  const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof(null) }
+  const clearDraft = () => { setPatch({}); setTotpProof(''); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
     try {
@@ -114,6 +118,29 @@ export default function SecuritySettings () {
     if (!response.ok) throw new Error('audit')
     setAuditEntries((await response.json()).entries)
   })
+  const beginCaptchaTest = () => run(async () => {
+    clearCaptchaTest()
+    const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision })
+    if (!response.ok) {
+      setMessage({ type: 'error', text: t('CAPTCHA test unavailable. Check saved provider settings and sign in again.', '验证码测试不可用，请检查已保存的提供商配置并重新登录。') })
+      return
+    }
+    const challenge = await response.json()
+    setCaptchaTest({ ...challenge, revision: data.revision })
+  })
+  const verifyCaptchaTest = () => run(async () => {
+    const challenge = captchaTest
+    const proof = captchaProof
+    clearCaptchaTest()
+    const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: proof })
+    setMessage(response.ok
+      ? { type: 'success', text: t('Provider server verified the CAPTCHA. Saved configuration tested; restart is still required.', '提供商服务端验证通过，已测试保存的配置；仍需重启生效。') }
+      : { type: 'error', text: t('Provider verification failed. Do not restart until a fresh test succeeds.', '提供商验证失败，请在重新测试成功前不要重启。') })
+  })
+  const captchaTestError = () => {
+    clearCaptchaTest()
+    setMessage({ type: 'error', text: t('CAPTCHA SDK failed or challenge expired. Sign in again to retry.', '验证码 SDK 加载失败或挑战过期，请重新登录后再试。') })
+  }
   const testMail = () => run(async () => {
     if (!window.confirm(t('Send a test message to the saved recipient? This consumes fresh sign-in authorization.', '向已保存的收件地址发送测试邮件？此操作消耗一次重新登录授权。'))) return
     const response = await request(url + '/smtp-test', 'POST', { revision: data.revision })
@@ -197,6 +224,7 @@ export default function SecuritySettings () {
             <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
             <Button onClick={() => { clearDraft(); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
             <Button disabled={busy || !data} onClick={showAudit}>{t('Recent security audit', '近期安全审计')}</Button>
+            <Button disabled={busy || !data || Object.keys(patch).length > 0 || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
             <Button disabled={busy || !data || Object.keys(patch).length > 0} onClick={testMail}>{t('Test saved SMTP', '测试已保存 SMTP')}</Button>
             <Button type='primary' disabled={busy || !data || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
             <Button
@@ -206,6 +234,14 @@ export default function SecuritySettings () {
             >{t('Restore previous', '恢复上一版')}
             </Button>
           </Space>
+          {captchaTest && (
+            <Space direction='vertical' style={{ width: '100%' }}>
+              <Alert type='info' message={t('Complete the challenge, then test server verification. This does not change your login policy.', '完成挑战后测试服务端验证，不会改变当前登录策略。')} />
+              <CloudCaptcha key={captchaTest.id} challenge={captchaTest} lang={zh ? 'zh' : 'en'} onProof={setCaptchaProof} onError={captchaTestError} verified={!!captchaProof} refreshLabel={t('Retry', '重试')} onRefresh={captchaTestError} />
+              <Button type='primary' disabled={busy || !captchaProof} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
+              <Button onClick={clearCaptchaTest} disabled={busy}>{t('Cancel test', '取消测试')}</Button>
+            </Space>
+          )}
           {auditEntries && (
             <div style={{ maxHeight: 240, overflow: 'auto', textAlign: 'left' }}>
               {auditEntries.length ? auditEntries.map(entry => <div key={entry.seq}>{new Date(entry.at).toLocaleString()} · {entry.event} · #{entry.revision}</div>) : t('No audit entries', '暂无审计记录')}
