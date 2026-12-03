@@ -2,7 +2,8 @@
 
 登录保护启用后，在环境变量或登录安全设置中选择验证码类型。默认保留原版行为。
 所有启用的验证码均须由服务端验证通过；供应商不可用、票据错误或重复使用时拒绝登录。
-天爱、腾讯和极验脚本运行在不具备同源权限的独立 iframe 内。Turnstile 的兼容性例外见下文。
+天爱、腾讯和极验使用不具备同源权限的独立 iframe；Turnstile、hCaptcha 和 reCAPTCHA 使用同源 iframe，不构成安全隔离边界。
+商业服务申请与密钥获取见[商业验证码申请教程](COMMERCIAL.md)。
 
 | 提供商 | 配置字段 | 验证方式 |
 | --- | --- | --- |
@@ -38,7 +39,7 @@ Turnstile 配置 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY、TURNSTILE_HOSTNAME
 注意：Chromium 实测官方 Turnstile 脚本在 opaque-origin iframe 中读取顶层 URL 时
 抛出 SecurityError。仅在用户主动启用 Turnstile 时，使用允许同源的独立 iframe，
 该 iframe **不是安全隔离边界**，必须信任官方 Cloudflare 脚本，和常规官方接入一致。
-其他三种第三方/本地 SDK 的 opaque-origin 隔离保持不变。
+天爱、腾讯和极验的 opaque-origin 隔离保持不变。
 官方 dummy widget + Siteverify 测试可通过，但 dummy 响应不含真实 action/cdata；
 因此正式登录配置禁止使用 dummy keys，必须用真实凭据和部署域名验收。
 
@@ -100,3 +101,23 @@ CAPTCHA_TYPE=image 启用五位字母数字 PNG，大小写不敏感，排除 I�
 可与其他提供商组合；这只是基础防护，不能替代强密码、TOTP 或商业风控。
 需要对应平台的 @skia-canvas 二进制可选依赖和可用系统字体；
 目前实际验证 Linux x64 glibc，其他平台需验收。
+
+
+## 邮箱、TOTP 与会话
+
+先配置 ENABLE_AUTH=1 和独立 SERVER_PASS；启用 PLUS_SECURITY_DIR 可管理保存的安全策略。
+邮箱验证使用 ENABLE_EMAIL_2FA=1、SMTP_HOST、SMTP_PORT（默认 587，STARTTLS；465 为隐式 TLS）、
+SMTP_USER、SMTP_PASS（按服务器要求）、SMTP_FROM 和 AUTH_EMAIL（固定管理员地址）。
+TOTP 使用 ENABLE_TOTP=1 和至少 20 字节随机数据的 Base32 TOTP_SECRET，可在后台生成二维码并完成绑定；
+手动生成可在本机运行：
+
+```bash
+python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'
+```
+
+密钥不得分享或提交。身份验证器参数为 SHA-1、6 位、30 秒；恢复码仅可使用一次。
+二次验证挑战有效 5 分钟，最多尝试 5 次；每实例每分钟最多发一封验证码邮件。
+人机验证码不是第二身份因素；会话空闲 30 分钟或累计 12 小时失效，退出和重启同样撤销会话。
+Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure；敏感设置操作需要两分钟内的完整登录且一次性消耗授权。
+挑战和限流记录位于内存，反向代理可能共享限流桶。设置数据库与 settings.key 必须配套备份。
+紧急恢复方式详见[商业验证码申请教程](COMMERCIAL.md)。

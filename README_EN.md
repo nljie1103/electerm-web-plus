@@ -1,0 +1,132 @@
+<div align="center">
+
+# Electerm Web Plus
+
+**An optional security layer for browser-based remote access.**
+
+An independent derivative of Electerm Web for personal self-hosting and remote administration.
+Keep the upstream terminal and file-management experience while choosing additional login protections.
+
+[![Upstream](https://img.shields.io/badge/Electerm_Web-6.0.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
+
+[简体中文](README.md) · **English**
+
+[Quick start](#quick-start) · [Commercial CAPTCHA guide (Chinese)](plus/captcha/COMMERCIAL.md) · [Roadmap](plus/ROADMAP.md)
+
+</div>
+
+---
+
+## ✨ Features
+
+| Feature | Description |
+|:---|:---|
+| 🖥️ **Remote access** | Inherits upstream SSH, SFTP, FTP, Telnet, serial, RDP, VNC and SPICE capabilities |
+| 🗂️ **Connection management** | Bookmarks, sessions, commands, file management and themes |
+| 🛡️ **Login protection** | Eight optional CAPTCHA providers, including self-hosted and commercial options, with combined verification |
+| 🔐 **Two-factor authentication** | Email codes, TOTP authenticators, QR enrollment and single-use recovery codes |
+| ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
+| 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, fresh authentication for sensitive actions, and security auditing |
+
+> **Development preview:** Single-user operation only. Account, role and credential-vault foundations are not fully integrated; multi-user mode cannot be enabled. Live commercial CAPTCHA, cross-architecture deployments and complete browser acceptance remain pending. This is not an official Electerm distribution. No stable Plus Release or public Docker image is available.
+
+---
+
+## 💻 Requirements
+
+| Item | Requirement |
+|:---|:---|
+| Runtime | Node.js 24 or later, npm, Git |
+| Build tools | Python 3, make, C/C++ compiler |
+| Graphics | Matching Skia Canvas native binary and system fonts |
+| Optional services | Java 21 and Maven for Tianai; SMTP for email verification |
+
+Installation, focused tests and the production frontend build have been verified in a Linux AMD64/glibc container. Other platforms, ARM64 and musl require acceptance testing.
+
+---
+
+<a id="quick-start"></a>
+
+## 🚀 Quick start
+
+> **Security:** Leaving `ENABLE_AUTH` unset or empty allows anonymous access; any nonempty value enables password authentication. Configure a unique strong password first. Remote access requires HTTPS, a pinned `PUBLIC_ORIGIN`, restricted backend access, and preferably disabled local terminals. Never expose a development machine's terminal directly.
+
+Linux (Debian/Ubuntu, Bash) source installation; GitHub repository access is required. Installation and build commands follow the verified container build procedure; the complete host procedure below has not been independently retested.
+
+```bash
+sudo apt-get install -y git python3 make g++ fontconfig fonts-dejavu-core openssl
+git clone https://github.com/nljie1103/electerm-web-plus.git
+cd electerm-web-plus
+
+npm ci --legacy-peer-deps --ignore-scripts
+npm rebuild node-pty @serialport/bindings-cpp
+node build/bin/install.js
+npm run vite-build
+node build/bin/copy.js
+```
+
+Create a private configuration before first startup. For new installations only; do not overwrite an existing configuration.
+
+```bash
+umask 077
+mkdir -p data/security
+chmod 700 data/security
+(
+  set -o noclobber
+  printf 'HOST=127.0.0.1\nPORT=5577\nENABLE_AUTH=1\nSERVER_PASS=%s\nDISABLE_LOCAL_TERMINAL=1\nPLUS_SECURITY_DIR=%s/data/security\n' \
+    "$(openssl rand -hex 24)" "$PWD" > .env
+) && npm run prod
+```
+
+Open **http://127.0.0.1:5577** and sign in with the generated `SERVER_PASS` in your local `.env`. CAPTCHA and two-factor authentication are off by default and can be enabled as needed.
+
+---
+
+## 📘 Documentation
+
+| Guide | Contents |
+|:---|:---|
+| 📖 [Commercial CAPTCHA setup](plus/captcha/COMMERCIAL.md) | Five providers, registration, credentials and setup (Chinese) |
+| 🔑 [Login verification](plus/captcha/README.md) | CAPTCHA, combinations, email/TOTP, verification and recovery (Chinese) |
+| 🧩 [Tianai deployment](plus/tianai/README.md) | Official Java service and browser SDK (Chinese) |
+| ⚙️ [Environment example](.sample.env) | Bootstrap parameters and configuration fields |
+| 🧭 [Roadmap](plus/ROADMAP.md) | Implementation history, verification scope and pending work |
+
+---
+
+## 💾 Data and security
+
+| Data | Location and retention |
+|:---|:---|
+| Application data | `DB_PATH`, default `data/`; SQLite databases in its `sqlite/` subdirectory |
+| Security settings | `settings.sqlite` and `settings.key` in `PLUS_SECURITY_DIR`; settings encrypted with AES-256-GCM |
+| Sessions and challenges | In memory; CAPTCHA 120 seconds, second-factor challenge 5 minutes, session idle 30 minutes or absolute lifetime 12 hours |
+
+Saved verification settings take effect after restart. Stop the service and back up the databases, `.env` and the complete security settings directory before upgrading. **Keep the matching key and database together.** Never commit backups or secrets. Encryption cannot protect against an attacker who controls the service account and can read the key.
+
+Public deployment requires separate acceptance testing. Run a single instance; provider failures do not silently bypass verification. For old NeDB data, follow the [upstream migration documentation](https://github.com/electerm/electerm-web) before importing.
+
+---
+
+## 🧪 Development and verification
+
+```bash
+node --test plus/tests/*.test.js test/unit/browser-auth.test.js
+npm run test3
+```
+
+The first command runs focused Plus and authentication regression tests; the second runs upstream unit tests. Focused tests and production builds have passed in an isolated Linux container; complete acceptance testing and automated releases remain in development.
+
+---
+
+## 📄 License and acknowledgments
+
+An independent derivative of [electerm/electerm-web](https://github.com/electerm/electerm-web), retaining **ZHAO Xudong**'s copyright notice and the [MIT license](LICENSE). Third-party components retain their own licenses, including the bundled Tianai SDK.
+
+Thanks to Electerm and the open-source contributors. Report issues in [this repository](https://github.com/nljie1103/electerm-web-plus/issues).
+
+<div align="center">
+
+[Upstream](https://github.com/electerm/electerm-web) · [Roadmap](plus/ROADMAP.md) · [简体中文](README.md)
+
+</div>

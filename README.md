@@ -1,259 +1,132 @@
-> **Electerm Web Plus — independent development preview.** Based on [Electerm Web](https://github.com/electerm/electerm-web) under MIT. This is not an official release. See [development roadmap](plus/ROADMAP.md). Multi-user and new provider settings are not yet available.
-
-<h1 align="center" style="padding-top: 60px;padding-bottom: 40px;">
-    <a href="https://electerm.github.io/electerm">
-        <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.png", alt="" />
-    </a>
-</h1>
-
-[English](README.md) | [中文](README_cn.md)
-
-# electerm-web [![Tweet](https://img.shields.io/twitter/url/http/shields.io.svg?style=social)](https://twitter.com/intent/tweet?text=Open%20sourced%20terminal%2Fssh%2Fsftp%20client(linux%2C%20mac%2C%20win)&url=https%3A%2F%2Fgithub.com%2Felecterm%2Felecterm-web&hashtags=electerm,ssh,terminal,sftp,vnc,rdp,spice,ftp,telnet,serialport)
-
-This is web app version of [electerm app](https://github.com/electerm/electerm), running in browser, almost has the same features as the desktop version.
-
-[![GitHub version](https://img.shields.io/github/release/electerm/electerm/all.svg)](https://github.com/electerm/electerm/releases)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/electerm/electerm-dev/blob/master/LICENSE)
-[![JavaScript Style Guide](https://img.shields.io/badge/code_style-standard-brightgreen.svg)](https://standardjs.com)
-[![GitHub Sponsors](https://img.shields.io/github/sponsors/electerm?label=Sponsors)](https://github.com/sponsors/electerm)
-[![X](https://img.shields.io/badge/X-@zxdong-black?logo=x)](https://x.com/zxdong)
-
-electerm is open-sourced terminal/ssh/sftp/telnet/serialport/RDP/VNC/Spice/ftp client(Linux, Mac, Windows, Android, HarmonyOS, iOS).
-
-Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS, iOS, and older systems — Ubuntu 18, Windows 7, macOS 10+, and special Chinese Linux distributions such as UOS, Kylin, and LoongArch (both old-world and new-world), as well as RISC-V (riscv64) and PowerPC 64-bit little-endian (ppc64le) Linux.
-
-<p align="center">
-  <a href="https://electerm.org">Homepage / Downloads</a> ·
-  <a href="https://theme.electerm.org">Theme</a> ·
-  <a href="https://github.com/electerm/electerm-web-docker">Docker</a> ·
-  <a href="https://demo.electerm.org">Online demo</a> ·
-  <a href="https://github.com/electerm/electerm-android">Android</a> ·
-  <a href="https://play.google.com/store/apps/details?id=org.electerm.electerm">Google Play</a> ·
-  <a href="https://github.com/electerm/electerm-harmony">HarmonyOS</a> ·
-  <a href="https://apps.apple.com/us/app/electerm/id6792971552">Apple App Store</a> ·
-  <a href="https://appgallery.huawei.com/app/detail?id=org.electerm.electerm">Huawei AppGallery</a> ·
-  <a href="https://www.microsoft.com/store/apps/9NCN7272GTFF">Microsoft Store</a> ·
-  <a href="https://snapcraft.io/electerm">Snap Store</a> ·
-  <a href="https://repos.electerm.org/deb">deb repo</a> ·
-  <a href="https://repos.electerm.org/rpm">rpm repo</a>
-</p>
-
-- 🌐 **[electerm online](https://cloud.electerm.org)** — Public free online electerm app
-- 🤖 **[electerm AI](https://ai.electerm.org)** — Free AI for electerm users
-- 💻 **[electerm-web](https://github.com/electerm/electerm-web)** — Web app version running in browser (including mobile device)
-
 <div align="center">
-  <img src="https://github.com/electerm/electerm-resource/raw/master/static/images/electerm.gif", alt="" />
+
+# Electerm Web Plus
+
+**让浏览器里的远程连接，多一层可自主控制的安全保护。**
+
+基于 Electerm Web 的独立增强项目，面向个人自托管与远程运维场景，
+保留原有终端与文件管理体验，按需启用登录安全功能。
+
+[![Upstream](https://img.shields.io/badge/Electerm_Web-6.0.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
+
+**简体中文** · [English](README_EN.md)
+
+[快速开始](#quick-start) · [商业验证码申请教程](plus/captcha/COMMERCIAL.md) · [开发路线](plus/ROADMAP.md)
+
 </div>
 
-## Features
+---
 
-- Works as a terminal/file manager, ssh/sftp/ftp/telnet/serialport/RDP/VNC/Spice client
-- 🇺🇸 🇨🇳 🇧🇷 🇷🇺 🇪🇸 🇫🇷 🇹🇷 🇭🇰 🇯🇵 🇸🇦 🇩🇪 🇰🇷 Multi-language support([electerm-locales](https://github.com/electerm/electerm-locales), contributions/fixes welcome)
-- Double click to directly edit (small) remote files.
-- All kind of auth methods: publicKey, password, ssh agent, certificates, otp, netbird etc.
-- Support Zmodem(rz, sz), and [Trzsz](https://github.com/trzsz/trzsz)(trz/tsz).
-- Manage SSH tunnels from the session toolbar. For jump-host connections, configure credentials for each host, use the SSH agent on the web server, or answer the login prompt.
-- Customizable UI: themes, background image.
-- Client-side widgets can style the app, listen for tab opens and status changes, and close tabs.
-- Global/session proxy.
-- Quick commands/triggers to do predefined tasks and automattic operations
-- Sync data including bookmarks to github/gitee secret gist/webdav/custom server/electerm cloud
-- Quick input/mirror input to one or all terminals.
-- AI assistant integration (supporting multiple LLM API formats — OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages) to help with command suggestions, script writing, and explaining selected terminal content, create bookmarks/themes, and agent mode to directly do terminal operations
-- Init from url query string [wiki](https://github.com/electerm/electerm-web/wiki/Init-from-url-query-string)
-- Support mobile device(responsive design)
+## ✨ 功能特性
 
-## Migration from v2 to v3
+| 功能 | 说明 |
+|:---|:---|
+| 🖥️ **远程连接** | 继承上游 SSH、SFTP、FTP、Telnet、串口、RDP、VNC、SPICE 等连接能力 |
+| 🗂️ **连接管理** | 书签、会话、快捷命令、文件管理与主题等原有功能 |
+| 🛡️ **登录防护** | 八种可选人机验证码，支持自主托管与商业服务组合 |
+| 🔐 **二次身份验证** | 邮箱验证码、TOTP 身份验证器、二维码绑定及一次性恢复码 |
+| ⚙️ **安全设置** | 启用安全存储后，可在界面管理验证策略、测试配置及恢复上一版本设置 |
+| 🧾 **会话与审计** | 服务端 Cookie 会话、空闲及最长时限、敏感操作重新鉴权与安全审计 |
 
-Since electerm-web v3, the application uses SQLite instead of NeDB for better performance and stability. If you're upgrading from v2 and have existing data, you'll need to migrate your data.
+> **开发预览：** 当前仅支持单用户运行。账户、角色权限和凭据保险库的底层实现尚未完成全链路接入，多用户模式不可启用。商业验证码真实账户联调、跨架构部署和完整浏览器验收仍待完成。本仓库不是 Electerm 官方发行版，暂无正式 Plus Release 或公开 Docker 镜像。
 
-### Migration Steps
+---
 
-1. **Install electerm-data-tool**:
+## 💻 系统要求
 
-   ```bash
-   npm install -g electerm-data-tool
-   ```
+| 项目 | 要求 |
+|:---|:---|
+| 运行环境 | Node.js 24 或以上、npm、Git |
+| 构建依赖 | Python 3、make、C/C++ 编译器 |
+| 图形依赖 | 平台对应的 Skia Canvas 二进制包及系统字体 |
+| 可选服务 | 天爱验证码需要 Java 21、Maven；邮件验证需要可用的 SMTP 服务 |
 
-2. **Export your data from NeDB**:
+已验证 Linux AMD64/glibc 容器中安装、定向测试与生产前端构建；其他平台及 ARM64、musl 尚需验收。
 
-   ```bash
-      # data folder should have a nedb-database child folder
-      electerm-data-tool --data-path "/path/to/your/data-folder-which-has-nedb-database-sub-folder" --app-type web migrate
-   ```
+---
 
-3. **Start electerm-web v3** and go to the **Data Sync** panel
+<a id="quick-start"></a>
 
-4. **Import your data**: Upload the `data.json` file in the Data Sync panel to restore your data
+## 🚀 快速开始
 
-## Download
+> **安全提示：** 未设置 `ENABLE_AUTH` 或留空时，应用允许匿名访问。任何非空值均启用密码登录。请先配置独立强密码；远程访问须使用 HTTPS、固定 `PUBLIC_ORIGIN`，限制后端端口，且建议禁用本地终端。不要直接公开开发机上的终端服务。
 
-todo
-
-## Upgrade
-
-todo
-
-## Support
-
-Would love to hear from you, please tell me what you think, [submit an issue](https://github.com/electerm/electerm-web/issues/new/choose), [Start a new discussion](https://github.com/electerm/electerm-web/discussions/new), [create/fix language files](https://github.com/electerm/electerm-locales) or create pull requests, all welcome.
-
-## Sponsor this project
-
-github sponsor
-
-[https://github.com/sponsors/electerm](https://github.com/sponsors/electerm)
-
-kofi
-
-[https://ko-fi.com/zhaoxudong](https://ko-fi.com/zhaoxudong)
-
-wechat donate
-
-[![wechat donate](https://electerm.org/electerm-wechat-donate.png)](https://github.com/electerm)
-
-## Prerequisites
-
-- git
-- Nodejs 24, npm, recommend use [fnm](https://github.com/Schniz/fnm) to install nodejs/npm
-- python/make tools, for Linux: `sudo apt install -y make python g++ build-essential`, for MacOS: install Xcode, for Windows, install `vs studio` or `npm install --global --production windows-build-tools`
-
-## One line script to deploy from source code
-
-for Linux or Mac
-
-```sh
-curl -o- https://electerm.org/scripts/one-line-web.sh | bash
-```
-or
-
-```sh
-wget -qO- https://electerm.org/scripts/one-line-web.sh | bash
-```
-
-for Windows
-
-```powershell
-Invoke-WebRequest -Uri "https://electerm.org/scripts/one-line-web.bat" -OutFile "one-line-web.bat"
-cmd.exe /c ".\one-line-web.bat"
-
-```
-
-## Deploy from docker image
-
-Check [electerm-web-docker](https://github.com/electerm/electerm-web-docker)
-
-## Dev
+以下为 Linux（Debian/Ubuntu、Bash）源码安装步骤。仓库访问需要相应 GitHub 权限。安装及构建命令依据已验证的容器构建流程；以下宿主机完整安装流程尚未独立复测。
 
 ```bash
-# tested in ubuntu16.04+/mac os 10.13+ only
-# needs nodejs/npm, suggest using nvm to install nodejs/npm
-# https://github.com/creationix/nvm
-# with nodejs 22.x
+sudo apt-get install -y git python3 make g++ fontconfig fonts-dejavu-core openssl
+git clone https://github.com/nljie1103/electerm-web-plus.git
+cd electerm-web-plus
 
-git clone git@github.com:electerm/electerm-web.git
-cd electerm-web
-cp .sample.env .env
-# To require login, set ENABLE_AUTH=1 and a unique SERVER_PASS in .env.
-# edit DB_PATH to set db path, default path ./database
-# to use same data as desktop electerm
-# for Mac OS DB_PATH="/Users/<your-user-name>/Library/Application Support/electerm"
-# for Linux OS DB_PATH="/home/<your-user-name>/.config/electerm"
-# for Windows OS DB_PATH="C:\\Users\\<your-user-name>\\AppData\\Roaming\\electerm"
-# edit DB_TYPE to choose db implementation, default sqlite
-# DB_TYPE=custom uses your own db from config.js, see config.sample.js
-npm config set legacy-peer-deps true
-npm i
-
-# start webpack dev server
-npm start
-
-# in a separate terminal session run app
-npm run dev
-
-#then visit http://127.0.0.1:5580 with browser
-
-# code format check
-npm run lint
-
-# code format fix
-npm run fix
+npm ci --legacy-peer-deps --ignore-scripts
+npm rebuild node-pty @serialport/bindings-cpp
+node build/bin/install.js
+npm run vite-build
+node build/bin/copy.js
 ```
 
-## Build && run in production
+首次运行前创建独立配置（仅用于新安装；已有配置请勿覆盖）：
 
-```sh
-npm run build
-
-# run production server
-npm run prod
-
-# or ./build/bin/run-prod.sh
-
-#then visit http://127.0.0.1:5577 with browser
+```bash
+umask 077
+mkdir -p data/security
+chmod 700 data/security
+(
+  set -o noclobber
+  printf 'HOST=127.0.0.1\nPORT=5577\nENABLE_AUTH=1\nSERVER_PASS=%s\nDISABLE_LOCAL_TERMINAL=1\nPLUS_SECURITY_DIR=%s/data/security\n' \
+    "$(openssl rand -hex 24)" "$PWD" > .env
+) && npm run prod
 ```
 
-## Run in server
+浏览器访问 **http://127.0.0.1:5577**，使用本机 `.env` 中生成的 `SERVER_PASS` 登录。验证码与二次验证默认关闭，可按需启用。
 
-```sh
-# Set SERVER_PASS to a unique password in .env
-ENABLE_AUTH=1
-# PUBLIC_ORIGIN=https://electerm.example.org
-DISABLE_LOCAL_TERMINAL=1
-# serve the whole app under a sub-path, e.g. https://host/electerm/
-# BASE_PATH=electerm
+---
 
-# run prod app
-./run-electerm-web.sh
+## 📘 使用文档
 
-# Check examples/nginx.conf examples/nginx-ssl.conf  for domain binding nginx conf example
-# examples/nginx-subpath.conf for the BASE_PATH setup above
+| 文档 | 内容 |
+|:---|:---|
+| 📖 [商业验证码申请教程](plus/captcha/COMMERCIAL.md) | 五种商业服务的申请入口、密钥获取与配置步骤 |
+| 🔑 [登录验证配置](plus/captcha/README.md) | 人机验证、组合策略、邮箱和 TOTP、服务端验收与恢复 |
+| 🧩 [天爱验证码部署](plus/tianai/README.md) | 官方 Java 服务和前端 SDK |
+| ⚙️ [环境变量示例](.sample.env) | 启动参数及完整配置字段 |
+| 🧭 [开发路线](plus/ROADMAP.md) | 实现记录、验证范围及未完成事项 |
+
+---
+
+## 💾 数据与安全
+
+| 数据 | 存储位置与保留方式 |
+|:---|:---|
+| 应用数据 | `DB_PATH` 指定目录，默认 `data/`；SQLite 数据库位于其 `sqlite/` 子目录 |
+| 登录安全配置 | `PLUS_SECURITY_DIR` 内的 `settings.sqlite` 与 `settings.key`；配置采用 AES-256-GCM 加密 |
+| 会话与挑战 | 内存保存；人机验证 120 秒、二次验证 5 分钟、会话空闲 30 分钟或最长 12 小时 |
+
+启用验证后，配置保存与正在运行的策略分离，需要重启才生效。升级前停止服务并备份数据库、`.env` 和完整安全配置目录；**密钥与数据库必须配套保留**。不要将备份、密码或 API 密钥提交到 Git。安全存储加密不能防止拥有服务账户权限的攻击者读取密钥。
+
+公网部署仅建议在完成独立验收后进行；当前按单实例运行，验证码或供应商故障不会自动降级放行。旧版 NeDB 数据需先参照[上游迁移说明](https://github.com/electerm/electerm-web)导出再导入。
+
+---
+
+## 🧪 开发与验证
+
+```bash
+node --test plus/tests/*.test.js test/unit/browser-auth.test.js
+npm run test3
 ```
 
-For remote access, terminate TLS at the proxy and restrict access to the backend. By default the app checks the browser origin against the request Host. Configure the proxy to preserve the external host and port, or set `PUBLIC_ORIGIN` to pin the browser-facing HTTPS origin.
+第一条为 Plus 与登录安全定向回归测试；第二条运行上游单元测试。当前已完成独立 Linux 容器定向测试和构建，完整验收与自动化发布仍在建设中。
 
-Sessions live in the server process. They expire after 30 minutes of inactivity or 12 hours total. Logout ends the session and closes its WebSockets. Restarting the process signs everyone out. When login is enabled, reload the page and sign in with your existing `SERVER_PASS`. Keep your existing data directory and configuration. The app ignores `SERVER_SECRET` and `TOKEN_EXPIRED_TIME`, so you can leave them in place. Clients using the former JWT API need to adopt cookie sessions.
+---
 
-Leave `ENABLE_AUTH` unset or empty for open access. Anyone who can reach the app can use it without signing in. Any nonempty value (including `0` or `false`) enables password login, as in previous releases.
+## 📄 开源许可与致谢
 
-## License
+本项目基于 [electerm/electerm-web](https://github.com/electerm/electerm-web) 独立开发，保留上游 **ZHAO Xudong** 的版权声明及 [MIT 许可证](LICENSE)。第三方组件遵循各自许可证；天爱前端 SDK 的许可随源码保留。
 
-MIT
+感谢 Electerm 及相关开源项目的贡献者。问题反馈请前往[本仓库 Issues](https://github.com/nljie1103/electerm-web-plus/issues)。
 
-### Optional self-hosted login verification
+<div align="center">
 
-With `ENABLE_AUTH` and `SERVER_PASS` configured, set any of the following
-environment variables (including in Docker). All additional checks default to
-off; no third-party CAPTCHA service or API key is required.
+[上游项目](https://github.com/electerm/electerm-web) · [开发路线](plus/ROADMAP.md) · [English](README_EN.md)
 
-| Variable | Value / purpose |
-| --- | --- |
-| `CAPTCHA_TYPE` | `none` (default) or any comma-separated combination of `image,altcha,tianai,tencent,geetest,turnstile,hcaptcha,recaptcha` |
-| `ENABLE_EMAIL_2FA` | `1` to require an emailed code |
-| `SMTP_HOST`, `SMTP_PORT` | SMTP server, port (default 587, STARTTLS required; 465 uses TLS) |
-| `SMTP_USER`, `SMTP_PASS` | SMTP credentials, if required |
-| `SMTP_FROM`, `AUTH_EMAIL` | Sender and fixed administrator recipient |
-| `ENABLE_TOTP` | `1` to require an authenticator code |
-| `TOTP_SECRET` | Random Base32 secret encoding at least 20 bytes |
-
-Generate a TOTP secret with `python3 -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'`.
-Keep it private and add it manually to a compatible authenticator as a
-time-based account (SHA-1, six digits, 30 seconds). Store the secret and SMTP
-credentials securely; do not commit them to source control. Both email and TOTP are required by default if both are enabled; MFA_MODE=any allows either. The existing session is issued only after
-every required check passes. CAPTCHA is valid for two minutes and single-use;
-second-factor challenges expire after five minutes with at most five attempts.
-Email issuance is limited to once per minute per instance.
-
-Use HTTPS and configure `PUBLIC_ORIGIN` for Internet-facing deployments.
-CAPTCHAs are only a deterrent to automation, not a second authentication
-factor. Challenges and replay tracking are in memory, intended for a single
-server instance; restarts invalidate challenges and reset replay tracking.
-Rate limits use the connection's peer address, which may be a shared reverse
-proxy. If a factor is lost, an administrator with server access must update the
-configuration and restart. Email cannot be sent without a working TLS-enabled
-SMTP server. ALTCHA is local; commercial providers require their respective service credentials.
-
-Implementation uses [OTPAuth](https://github.com/hectorm/otpauth) and
-[ALTCHA](https://github.com/altcha-org/altcha) (MIT). Character CAPTCHA uses captcha-canvas 3.4.0 with Skia Canvas 4.0.2;
-the retired basic slider is not supported. See [CAPTCHA configuration](plus/captcha/README.md).
+</div>
