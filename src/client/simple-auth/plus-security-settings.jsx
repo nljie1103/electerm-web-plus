@@ -1,3 +1,4 @@
+import { turnstileErrorText } from './turnstile-errors.js'
 import { useState, useRef, useEffect } from 'react'
 import { Alert, Button, Checkbox, Collapse, Input, QRCode, Radio, Select, Space, Tag, Switch } from 'antd'
 import { Secret, TOTP } from 'otpauth'
@@ -350,9 +351,9 @@ export default function SecuritySettings () {
       'challenge-error': t('Provider challenge failed. Check the platform configuration.', '验证码挑战加载失败，请检查平台配置。')
     }
     const tencentCode = typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code.slice(8) : ''
-    const diagnostic = tencentCode === '1006'
+    const diagnostic = turnstileErrorText(code, zh ? 'zh' : 'en') || (tencentCode === '1006'
       ? t('Tencent error 1006: configuration fetch failed. Check network, billing and AppId authentication.', '腾讯错误 1006：获取验证配置失败，请检查网络、套餐余额及 AppId 鉴权。')
-      : tencentCode ? t('Tencent SDK error ' + tencentCode + '. Check the official error guide.', '腾讯 SDK 错误 ' + tencentCode + '，请查看官方错误说明。') : ''
+      : tencentCode ? t('Tencent SDK error ' + tencentCode + '. Check the official error guide.', '腾讯 SDK 错误 ' + tencentCode + '，请查看官方错误说明。') : '')
     setTestMessage({ type: 'error', text: diagnostic || errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
   }
   const testMail = () => run(async () => {

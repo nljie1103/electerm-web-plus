@@ -125,7 +125,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const currentWhitelist = whitelist
     const result = await current.verifyCaptchaPart(req, Date.now())
     if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
-    if (result.status !== 200) return res.sendStatus(result.status)
+    if (result.status !== 200) return result.error ? res.status(result.status).json({ error: result.error }) : res.sendStatus(result.status)
     const { status, ...data } = result
     res.json(data)
   }

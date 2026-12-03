@@ -15,22 +15,35 @@ export function createTurnstile (env, request = globalThis.fetch) {
     /^[123]x0{10,}/.test(sitekey) || /^[123]x0{10,}/.test(secret)) throw new TypeError('Invalid Turnstile configuration')
   return Object.freeze({
     publicConfig: Object.freeze({ provider: 'turnstile', sitekey, action }),
-    async verify (proof, peerIp, challengeId) {
+    async verify (proof, peerIp, challengeId, diagnose = () => {}) {
+      const reject = (category, reason) => {
+        // Fixed categories only. Never log a token, secret, raw response or IP.
+        console.warn('[Turnstile] assessment rejected:', reason)
+        diagnose(category)
+        return false
+      }
       if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
         Object.keys(proof).length !== 1 || !Object.hasOwn(proof, 'token') ||
         typeof proof.token !== 'string' || !proof.token || proof.token.length > 2048 ||
-        !/^[a-f0-9]{64}$/.test(challengeId || '')) return false
+        !/^[a-f0-9]{64}$/.test(challengeId || '')) return reject('turnstile-rejected', 'invalid-proof')
       try {
         const body = new URLSearchParams({ secret, response: proof.token })
         if (isIP(peerIp)) body.set('remoteip', peerIp)
         const response = await request('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
           method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(8000)
         })
-        if (!response.ok) return false
+        if (!response.ok) return reject('turnstile-service-unavailable', 'siteverify-http')
         const result = await response.json()
-        return result?.success === true && result.hostname === hostname &&
-          result.action === action && result.cdata === challengeId
-      } catch { return false }
+        if (result?.success !== true) {
+          const errors = Array.isArray(result?.['error-codes']) ? result['error-codes'] : []
+          if (errors.includes('timeout-or-duplicate')) return reject('turnstile-expired', 'timeout-or-duplicate')
+          if (errors.includes('invalid-input-secret') || errors.includes('missing-input-secret')) return reject('turnstile-config', 'secret-config')
+          if (errors.includes('internal-error')) return reject('turnstile-service-unavailable', 'internal-error')
+          return reject('turnstile-rejected', 'siteverify-denied')
+        }
+        if (result.hostname !== hostname || result.action !== action || result.cdata !== challengeId) return reject('turnstile-rejected', 'binding-mismatch')
+        return true
+      } catch { return reject('turnstile-service-unavailable', 'network-or-response') }
     }
   })
 }

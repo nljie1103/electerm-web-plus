@@ -1,3 +1,4 @@
+import { turnstileErrorText } from './turnstile-errors.js'
 import { auto } from 'manate/react'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import {
@@ -322,7 +323,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
                 {captchaLoading && <Typography.Text type='secondary' role='status'><Spin size='small' /> {t.loadingCaptcha}</Typography.Text>}
                 {captchaEnabled && (
-                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={code => { setCaptchaLoadFailed(true); setCaptchaError(typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code : code === 'recaptcha-widget-error' ? code : 'captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={code => { setCaptchaLoadFailed(true); setCaptchaError(turnstileErrorText(code, lang) || (typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code)) ? code : code === 'recaptcha-widget-error' ? code : 'captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
@@ -333,7 +334,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
           )}
           {captchaError && (
             <div id='captcha-error' role='alert'>
-              <Typography.Text type='danger'>{captchaError === 'recaptcha-widget-error' ? (lang === 'zh' ? '谷歌组件加载失败，请核对 Checkbox 密钥及网络。' : 'Google widget failed. Check the Checkbox key and network.') : /^tencent-10[0-9]{2}$/.test(captchaError) ? (lang === 'zh' ? '腾讯验证码加载失败（' + captchaError.slice(8) + '），请刷新重试。' : 'Tencent verification failed (' + captchaError.slice(8) + '). Retry.') : t[captchaError]}</Typography.Text>
+              <Typography.Text type='danger'>{turnstileErrorText(captchaError, lang) || (captchaError === 'recaptcha-widget-error' ? (lang === 'zh' ? '谷歌组件加载失败，请核对 Checkbox 密钥及网络。' : 'Google widget failed. Check the Checkbox key and network.') : /^tencent-10[0-9]{2}$/.test(captchaError) ? (lang === 'zh' ? '腾讯验证码加载失败（' + captchaError.slice(8) + '），请刷新重试。' : 'Tencent verification failed (' + captchaError.slice(8) + '). Retry.') : t[captchaError])}</Typography.Text>
             </div>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { turnstileErrorText } from './turnstile-errors.js'
 import { useEffect, useRef, useState } from 'react'
 import { captchaParts, answerKey, partComplete } from './captcha-group.jsx'
 
@@ -71,6 +72,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
       if (instance.disposed) return
       instance.pending = null
       instance.failed = true
+      if (part.type === 'turnstile') instance.error = instance.partErrors[key] || 'turnstile-expired'
       instance.verified = []
       clearTimeout(instance.timer)
       instance.receipt = null
@@ -89,6 +91,18 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
           fail()
           callbacks.current.onWaitingExpired?.()
           return
+        }
+        if (!response.ok && part.type === 'turnstile') {
+          const detail = await response.json().catch(() => null)
+          const allowed = ['turnstile-rejected', 'turnstile-service-unavailable', 'turnstile-expired', 'turnstile-config']
+          const code = allowed.includes(detail?.error)
+            ? detail.error
+            : response.status === 429
+              ? 'turnstile-rate-limited'
+              : response.status === 503
+                ? 'turnstile-service-unavailable'
+                : response.status === 409 ? 'turnstile-state-changed' : 'turnstile-rejected'
+          instance.partErrors = { ...instance.partErrors, [key]: code }
         }
         if ([422, 409, 429, 503].includes(response.status) && challenge.type === 'multiple' && !instance.disposed) {
           instance.pending = null
@@ -122,6 +136,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
         setProgress({ ...instance })
       } catch {
         if (instance.disposed) return
+        if (part.type === 'turnstile' && !instance.partErrors[key]) instance.partErrors = { ...instance.partErrors, [key]: 'turnstile-request-failed' }
         if (instance.independent) {
           instance.pending = null
           instance.failedParts = [...new Set([...instance.failedParts, key])]
@@ -136,7 +151,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
     const instance = active.current
     if (!instance || instance.disposed || instance.verified.includes(key) || instance.pending === key) return
     instance.failedParts = [...new Set([...instance.failedParts, key])]
-    if (typeof code === 'string' && /^tencent-(?:10[0-9]{2}|provider-error|region-reload)$/.test(code)) {
+    if (turnstileErrorText(code, 'en') || (typeof code === 'string' && /^tencent-(?:10[0-9]{2}|provider-error|region-reload)$/.test(code))) {
       instance.partErrors = { ...instance.partErrors, [key]: code }
     }
     setProgress({ ...instance })

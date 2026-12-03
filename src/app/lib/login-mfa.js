@@ -255,7 +255,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
       if (browserKey) issuing.delete(browserKey)
     }
   }
-  async function verifyPart (entry, part, proof, req, id, now) {
+  async function verifyPart (entry, part, proof, req, id, now, diagnose) {
     const { provider, key } = part
     if (provider === 'image') return verifyCharacterCaptcha(entry.answers[key], proof)
     if (cloudVerifications >= 4) return false
@@ -273,7 +273,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         ? await altcha.verify(entry.answers[key], proof)
         : provider === 'tianai'
           ? await tianai.verify(entry.answers[key], proof)
-          : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id)
+          : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id, diagnose)
       return passed === true
     } catch { return false } finally { cloudVerifications-- }
   }
@@ -306,7 +306,10 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     }
     entry.verified ??= new Set()
     entry.verifying = true
-    const passed = await verifyPart(entry, part, proof, req, widget?.cdata || id, now)
+    let diagnostic
+    const passed = await verifyPart(entry, part, proof, req, widget?.cdata || id, now, code => {
+      if (part.provider === 'turnstile' && ['turnstile-rejected', 'turnstile-config', 'turnstile-expired', 'turnstile-service-unavailable'].includes(code)) diagnostic = code
+    })
     entry.verifying = false
     if (captchas.get(id) !== entry || !bound(entry, req, Date.now())) {
       captchas.delete(id)
@@ -315,14 +318,15 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     const finished = Date.now()
     expireParts(entry, finished)
     if (!passed || entry.failed.has(key)) {
+      const detail = part.provider === 'turnstile' ? { error: diagnostic || 'turnstile-rejected' } : {}
       if (entry.independent) {
         entry.failed.add(key)
         entry.deadlines.delete(key)
         delete entry.answers[key]
-        return { status: 422 }
+        return { status: 422, ...detail }
       }
       captchas.delete(id)
-      return { status: 401 }
+      return { status: 401, ...detail }
     }
     entry.verified.add(key)
     delete entry.answers[key]

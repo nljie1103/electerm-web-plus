@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Spin } from 'antd'
+import { turnstileSdkError } from './turnstile-errors.js'
 
 // These three SDKs previously ran in a same-origin iframe (not a security
 // boundary). Mount the vendor widgets in the real document so their challenge
@@ -44,11 +45,11 @@ function sdk (provider, lang) {
       if (typeof specs[provider].api()?.render === 'function') finish()
     }
     window[name] = ready
-    const timer = setTimeout(() => finish(new Error('CAPTCHA SDK timeout')), 15000)
+    const timer = setTimeout(() => finish(new Error('sdk-timeout')), 15000)
     script.async = true
     script.src = specs[provider].url + '&onload=' + name + (provider === 'recaptcha' ? '&hl=' + (lang === 'zh' ? 'zh-CN' : 'en') : '')
     script.onload = ready
-    script.onerror = () => finish(new Error('CAPTCHA SDK unavailable'))
+    script.onerror = () => finish(new Error('sdk-unavailable'))
     document.head.appendChild(script)
   })
   loaders.set(provider, promise)
@@ -97,7 +98,7 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
       if (!delivered && challenge.waiting && widget != null && typeof api.reset === 'function') {
         try { api.reset(widget); return } catch { /* report failure below */ }
       }
-      fail()
+      fail(provider === 'turnstile' ? 'turnstile-expired' : undefined)
     }
     const proof = token => {
       if (disposed || failed) return
@@ -123,7 +124,10 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
           cData: challenge.cdata,
           language: lang === 'zh' ? 'zh-cn' : 'en',
           size: 'flexible',
-          'timeout-callback': fail
+          retry: 'never',
+          'error-callback': code => { fail(turnstileSdkError(code)); return true },
+          'timeout-callback': () => fail('turnstile-timeout'),
+          'unsupported-callback': () => fail('turnstile-unsupported')
         })
       }
       if (provider === 'hcaptcha') {
@@ -141,7 +145,9 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
       }
       setState('ready')
       widget = api.render(host, options)
-    }).catch(() => fail())
+    }).catch(error => fail(provider === 'turnstile'
+      ? (['sdk-timeout', 'sdk-unavailable'].includes(error.message) ? 'turnstile-' + error.message : 'turnstile-widget-error')
+      : undefined))
     return () => {
       disposed = true
       if (widget !== undefined && widget !== null) {

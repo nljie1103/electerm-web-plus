@@ -1,3 +1,4 @@
+import { turnstileErrorText } from './turnstile-errors.js'
 import { useState } from 'react'
 import { Button, Input } from 'antd'
 import AltchaCaptcha from './altcha-captcha.jsx'
@@ -62,7 +63,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
         <div className='plus-captcha-progress' role='status'>{lang === 'zh' ? '必须完成全部验证码' : 'Complete every CAPTCHA'} · {(progress ? progress.verified.length : parts.filter(p => partComplete(p, answers)).length)}/{parts.length}</div>
       )}
       {progress?.failed
-        ? <div className='plus-captcha-failed' role='alert'><CloseCircleOutlined /> {lang === 'zh' ? '验证码错误或已过期，请刷新重试' : 'Verification failed or expired. Refresh to retry.'}</div>
+        ? <div className='plus-captcha-failed' role='alert'><CloseCircleOutlined /> {turnstileErrorText(progress.error, lang) || (lang === 'zh' ? '验证码错误或已过期，请刷新重试' : 'Verification failed or expired. Refresh to retry.')}</div>
         : parts.map(part => (
           <div key={part.id} className='plus-captcha-part'>
             {(test || parts.length > 1) && <div className='plus-captcha-name'>{names[part.type]?.[lang === 'zh' ? 1 : 0] || part.type}{part.type === 'tianai' && (part.challenge?.type || part.subtype) ? ' · ' + (tianaiNames[part.challenge?.type || part.subtype]?.[lang === 'zh' ? 1 : 0] || part.challenge?.type || part.subtype) : ''}</div>}
@@ -73,7 +74,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                 : independent && progress.failedParts?.includes(answerKey(part))
                   ? (
                     <div className='plus-captcha-part-error' role='alert'>
-                      <CloseCircleOutlined /> {progress.partErrors?.[answerKey(part)] && /^tencent-10[0-9]{2}$/.test(progress.partErrors[answerKey(part)]) ? (lang === 'zh' ? '腾讯 SDK 返回错误（' : 'Tencent SDK error (') + progress.partErrors[answerKey(part)].slice(8) + ')' : lang === 'zh' ? '此项验证失败或过期' : 'This verification failed or expired'}
+                      <CloseCircleOutlined /> {turnstileErrorText(progress.partErrors?.[answerKey(part)], lang) || (progress.partErrors?.[answerKey(part)] && /^tencent-10[0-9]{2}$/.test(progress.partErrors[answerKey(part)]) ? (lang === 'zh' ? '腾讯 SDK 返回错误（' : 'Tencent SDK error (') + progress.partErrors[answerKey(part)].slice(8) + ')' : lang === 'zh' ? '此项验证失败或过期' : 'This verification failed or expired')}
                       <Button size='small' loading={progress.retrying === answerKey(part)} disabled={disabled || !!progress.pending || !!progress.retrying || progress.retryAt > Date.now()} onClick={() => { if (part.type === 'image') setImageDraft(''); progress.retryPart(answerKey(part)) }}>{lang === 'zh' ? '重试此项' : 'Retry this CAPTCHA'}</Button>
                       {progress.retryAt > Date.now() && <span>{lang === 'zh' ? '请求过于频繁，请稍后重试' : 'Rate limited; retry shortly'}</span>}
                     </div>
