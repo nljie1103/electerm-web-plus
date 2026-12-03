@@ -68,6 +68,22 @@ export function installMemberNativeBridge () {
       rpc(message).then(data => reply({ data }), err => reply({ error: { message: err.message } }))
     }
   }
+  window.et.saveMemberBookmark = async (item, values) => {
+    if (!item?.plusCanEdit || !item.plusResourceId) throw new Error('Bookmark editing denied')
+    const authType = values.authType || item.authType
+    if (!['password', 'privateKey'].includes(authType)) throw new Error('Unsupported authentication type')
+    return memberRequest('/bookmarks/update', {
+      bookmarkId: item.id,
+      resourceId: item.plusResourceId,
+      connection: {
+        title: values.title || '', host: (values.host || '').trim(), port: Number(values.port),
+        username: values.username || '', authType,
+        password: authType === 'password' ? (values.password || '') : '',
+        privateKey: authType === 'privateKey' ? (values.privateKey || '') : '',
+        passphrase: authType === 'privateKey' ? (values.passphrase || '') : ''
+      }
+    })
+  }
   window.et.openCommonChannel = async () => new CommonPeer()
   window.et.releaseSession = async session => {
     if (handles.get(session.pid) !== session.attachToken) return

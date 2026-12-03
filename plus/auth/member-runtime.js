@@ -287,7 +287,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     return entry?.sid === sid ? entry : null
   }
   app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin }) => {
-    if (!exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows'])) return res.sendStatus(400)
+    if (!(exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows']) || (exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows', 'mode']) && ['auto', 'ssh', 'sftp'].includes(req.body.mode)))) return res.sendStatus(400)
     if (terminals.size >= 64 || [...terminals.values()].filter(t => t.sid === sid).length >= 4) return res.sendStatus(429)
     const id = token()
     const entry = { sid, buffer: [], bytes: 0, runtimeId: null, closed: false }

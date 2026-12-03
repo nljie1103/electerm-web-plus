@@ -135,7 +135,7 @@ export function openNativeProfiles (directory) {
 
 export function nativeBookmarkProjection (data) {
   const ids = new Map(data.bookmarks.map(row => [row.resourceId, row.id]))
-  const bookmarks = data.bookmarks.map(row => ({ _id: row.id, title: row.title, host: row.host, port: row.port, username: row.username, type: 'ssh', enableSsh: row.terminal, enableSftp: false, authType: row.authType, plusResourceId: row.resourceId }))
+  const bookmarks = data.bookmarks.map(row => ({ _id: row.id, title: row.title, host: row.host, port: row.port, username: row.username, type: 'ssh', enableSsh: row.terminal, enableSftp: false, authType: row.authType, plusResourceId: row.resourceId, plusCanEdit: row.canEdit === true, plusCanDelete: row.canDelete === true }))
   const groups = data.groups.map(row => ({ _id: row.id, title: row.title, bookmarkIds: row.resourceIds.map(id => ids.get(id)).filter(Boolean), bookmarkGroupIds: row.childIds }))
   const grouped = new Set(groups.flatMap(row => row.bookmarkIds))
   const ungrouped = bookmarks.filter(row => !grouped.has(row._id)).map(row => row._id)

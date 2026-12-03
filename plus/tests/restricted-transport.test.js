@@ -105,3 +105,95 @@ test('restricted transport unit: trusted key check, shell and file capability se
   assert.equal(await runtime.active(sid, origin, last), false)
   assert.ok(closed >= 4)
 })
+
+test('real SSH SFTP subsystem works without requesting a shell, including repeated file operations', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'plus-sftp-real-'))
+  const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' })
+  const key = ssh2.utils.parseKey(hostKey)
+  const { STATUS_CODE } = ssh2.utils.sftp
+  const files = new Map([['fixture.txt', Buffer.from('fixture')]])
+  const peers = new Set()
+  let shells = 0
+  const server = new ssh2.Server({ hostKeys: [hostKey] }, peer => {
+    peers.add(peer)
+    peer.on('error', () => {}).on('close', () => peers.delete(peer))
+    peer.on('authentication', ctx => ctx.method === 'password' && ctx.username === 'fixture' && ctx.password === 'fixture-password' ? ctx.accept() : ctx.reject())
+    peer.on('ready', () => peer.on('session', accept => {
+      const session = accept()
+      session.on('pty', accept => accept())
+      session.on('shell', (accept, reject) => { shells++; reject() })
+      session.on('sftp', accept => {
+        const sftp = accept()
+        let listed = false
+        const handles = new Map()
+        let n = 0
+        const attrs = data => ({ mode: 0o100600, size: data.length, uid: 1000, gid: 1000, atime: 1, mtime: 1 })
+        const handle = (id, name) => { const h = Buffer.alloc(4); h.writeUInt32BE(++n); handles.set(n, name); sftp.handle(id, h) }
+        sftp.on('OPENDIR', (id, path) => handle(id, '.'))
+        sftp.on('READDIR', (id) => {
+          if (listed) return sftp.status(id, STATUS_CODE.EOF)
+          listed = true
+          sftp.name(id, [...files].map(([filename, data]) => ({ filename, longname: filename, attrs: attrs(data) })))
+        })
+        sftp.on('STAT', (id, path) => files.has(path) ? sftp.attrs(id, attrs(files.get(path))) : sftp.status(id, STATUS_CODE.NO_SUCH_FILE))
+        sftp.on('OPEN', (id, path, flags) => {
+          const { OPEN_MODE } = ssh2.utils.sftp
+          if (flags & OPEN_MODE.CREAT) {
+            if (files.has(path) && (flags & OPEN_MODE.EXCL)) return sftp.status(id, STATUS_CODE.FAILURE)
+            files.set(path, Buffer.alloc(0))
+          }
+          if (!files.has(path)) return sftp.status(id, STATUS_CODE.NO_SUCH_FILE)
+          handle(id, path)
+        })
+        sftp.on('FSTAT', (id, h) => sftp.attrs(id, attrs(files.get(handles.get(h.readUInt32BE())))))
+        sftp.on('READ', (id, h, offset, len) => {
+          const data = files.get(handles.get(h.readUInt32BE()))
+          if (offset >= data.length) return sftp.status(id, STATUS_CODE.EOF)
+          sftp.data(id, data.subarray(offset, offset + len))
+        })
+        sftp.on('WRITE', (id, h, offset, data) => {
+          const name = handles.get(h.readUInt32BE())
+          const old = files.get(name)
+          const next = Buffer.alloc(Math.max(old.length, offset + data.length))
+          old.copy(next); data.copy(next, offset); files.set(name, next)
+          sftp.status(id, STATUS_CODE.OK)
+        })
+        sftp.on('REMOVE', (id, path) => { files.delete(path); sftp.status(id, STATUS_CODE.OK) })
+        sftp.on('CLOSE', (id, h) => { handles.delete(h.readUInt32BE()); sftp.status(id, STATUS_CODE.OK) })
+      })
+    }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { for (const peer of peers) peer.end(); server.close(); rmSync(dir, { recursive: true, force: true }) })
+  const port = server.address().port
+  const accounts = await openAccountStore(dir)
+  const user = await accounts.create('fixture', 'fixture-account-password')
+  const policy = openPolicyStore(dir, { accounts })
+  const sessions = createAccountSessions({ accounts, policy })
+  const origin = 'https://fixture.example'
+  const sid = sessions.issue(user, origin)
+  const grantKey = Buffer.alloc(32, 7)
+  const bookmark = { _id: 'fixture', host: '127.0.0.1', port, username: 'fixture', password: 'fixture-password' }
+  const resourceId = bookmarkResourceId(bookmark, grantKey)
+  const knownHostsPath = join(dir, 'known_hosts')
+  writeFileSync(knownHostsPath, '[127.0.0.1]:' + port + ' ' + key.type + ' ' + key.getPublicSSH().toString('base64') + '\n', { mode: 0o600 })
+  await policy.replace(0, { memberships: [], grants: ['resource:view', 'resource:connect', 'terminal:input', 'sftp:list', 'sftp:download', 'sftp:upload', 'sftp:delete'].map(action => ({ kind: 'user', id: user.id, resourceId, action })) })
+  const runtime = createRestrictedSsh({ dbAction: async () => bookmark, grantKey, sessions, policy, knownHostsPath })
+  t.after(() => { runtime.closeAll(); sessions.revokeAll(); policy.close(); accounts.close() })
+  const args = { sessionId: sid, origin, bookmarkId: bookmark._id, resourceId, onData: () => {}, onClose: () => {} }
+  await assert.rejects(runtime.open(args), /failed or denied/)
+  assert.equal(shells, 1)
+  const id = await runtime.open({ ...args, mode: 'sftp' })
+  assert.equal(shells, 1)
+  assert.equal(await runtime.input(sid, origin, id, 'denied'), false)
+  const op = (action, path, data) => runtime.fileOperation(sid, origin, id, 'sftp:' + action, path, data)
+  assert.equal((await op('list', '.'))[0].name, 'fixture.txt')
+  assert.equal(Buffer.from((await op('download', 'fixture.txt')).data, 'base64').toString(), 'fixture')
+  await op('upload', 'new.txt', Buffer.from('hello').toString('base64'))
+  assert.equal(files.get('new.txt').toString(), 'hello')
+  await assert.rejects(op('upload', 'new.txt', Buffer.from('other').toString('base64')))
+  await op('delete', 'new.txt')
+  assert.equal(files.has('new.txt'), false)
+  assert.equal((await op('list', '.')).length, 1)
+  runtime.disconnect(sid, origin, id)
+})

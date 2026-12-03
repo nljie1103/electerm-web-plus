@@ -67,16 +67,16 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     close(entry)
     return false
   }
-  async function open ({ sessionId, origin, bookmarkId, resourceId, cols = 80, rows = 24, onData, onClose }) {
-    if (!bookmarkIdValid(bookmarkId) || !idValid(resourceId) || !validSize(cols, rows) || typeof onData !== 'function' || typeof onClose !== 'function' || handles.size >= maxConnections) throw new Error('SSH connection denied')
+  async function open ({ sessionId, origin, bookmarkId, resourceId, cols = 80, rows = 24, mode = 'auto', onData, onClose }) {
+    if (!['auto', 'ssh', 'sftp'].includes(mode) || !bookmarkIdValid(bookmarkId) || !idValid(resourceId) || !validSize(cols, rows) || typeof onData !== 'function' || typeof onClose !== 'function' || handles.size >= maxConnections) throw new Error('SSH connection denied')
     const revision = policy.read().revision
     if (!await sessions.allowed(sessionId, origin, 'resource:view', resourceId) ||
       !await sessions.allowed(sessionId, origin, 'resource:connect', resourceId)) throw new Error('SSH connection denied')
     const row = await currentBookmark(bookmarkId, resourceId)
     if (!row) throw new Error('SSH connection denied')
     const options = connectionOptions(row)
-    const terminalEnabled = row.enableSsh !== false && await sessions.allowed(sessionId, origin, 'terminal:input', resourceId)
-    const sftpEnabled = row.enableSftp !== false && await sessions.allowed(sessionId, origin, 'sftp:list', resourceId)
+    const terminalEnabled = mode !== 'sftp' && row.enableSsh !== false && await sessions.allowed(sessionId, origin, 'terminal:input', resourceId)
+    const sftpEnabled = mode !== 'ssh' && row.enableSftp !== false && await sessions.allowed(sessionId, origin, 'sftp:list', resourceId)
     if (!terminalEnabled && !sftpEnabled) throw new Error('SSH connection denied')
     if (handles.size >= maxConnections || policy.read().revision !== revision) throw new Error('SSH connection denied')
     const id = randomUUID()

@@ -218,7 +218,7 @@ function MemberFiles ({ id, permissions }) {
   )
 }
 
-function MemberTerminal ({ bookmark, onEnd }) {
+function MemberTerminal ({ bookmark, onEnd, mode }) {
   const target = useRef(null)
   const [id, setId] = useState(null)
   const [error, setError] = useState('')
@@ -282,7 +282,7 @@ function MemberTerminal ({ bookmark, onEnd }) {
       }, 120)
     })
     if (target.current) observer.observe(target.current)
-    request('/terminal/open', { bookmarkId: bookmark.id, resourceId: bookmark.resourceId, cols: Math.min(500, Math.max(1, (term?.cols || 80))), rows: Math.min(300, Math.max(1, (term?.rows || 24))) }).then(result => {
+    request('/terminal/open', { bookmarkId: bookmark.id, resourceId: bookmark.resourceId, cols: Math.min(500, Math.max(1, (term?.cols || 80))), rows: Math.min(300, Math.max(1, (term?.rows || 24))), mode }).then(result => {
       if (disposed) { request('/terminal/close', { id: result.id }).catch(() => {}); return }
       handle = result.id
       setId(handle)
@@ -306,7 +306,7 @@ function MemberTerminal ({ bookmark, onEnd }) {
         <Space wrap>
           {!id && !ended && <Spin size='small' />}
           {id && bookmark.terminal && bookmark.sftp?.includes('sftp:list') && <Button onClick={() => setFiles(value => !value)} size='small'>SFTP</Button>}
-          <Button size='small' onClick={onEnd}>{t('Close terminal', '关闭终端')}</Button>
+          <Button size='small' onClick={onEnd}>{bookmark.terminal ? t('Close terminal', '关闭终端') : t('Close SFTP', '关闭 SFTP')}</Button>
         </Space>
       </div>
       {error && <Alert type='error' showIcon message={error} />}
@@ -361,6 +361,7 @@ function MemberBookmarkEditor ({ target, close, refresh }) {
 }
 function Workspace ({ data, refresh, logout }) {
   const [active, setActive] = useState(null)
+  const [connectionMode, setConnectionMode] = useState('ssh')
   const [editor, setEditor] = useState(null)
   const [editError, setEditError] = useState('')
   const [group, setGroup] = useState(undefined)
@@ -396,11 +397,12 @@ function Workspace ({ data, refresh, logout }) {
           {rows.length
             ? rows.map(row => (
               <div key={row.resourceId} className='member-bookmark-wrap'>
-                <button type='button' className={'member-bookmark' + (active === row.resourceId ? ' active' : '')} disabled={!row.connect} onClick={() => setActive(row.resourceId)}>
+                <button type='button' className={'member-bookmark' + (active === row.resourceId ? ' active' : '')} disabled={!row.connect} onClick={() => { setConnectionMode(row.terminal ? 'ssh' : 'sftp'); setActive(row.resourceId) }}>
                   <strong>{row.title}</strong>
                   <small>{row.username ? row.username + '@' : ''}{row.host}:{row.port}</small>
                   <Tag>{row.connect ? (row.terminal ? 'SSH' : 'SFTP') : t('View only', '仅查看')}</Tag>
                 </button>
+                {row.sftp.includes('sftp:list') && <Button size='small' onClick={() => { setConnectionMode('sftp'); setActive(row.resourceId) }}>SFTP</Button>}
                 {(row.canEdit || row.canDelete) && (
                   <Space wrap>
                     {row.canEdit && <Button size='small' onClick={() => setEditor(row)}>{t('Edit', '编辑')}</Button>}
@@ -420,9 +422,9 @@ function Workspace ({ data, refresh, logout }) {
             ))
             : <p className='member-muted'>{t('No assigned bookmarks.', '暂无授权书签。')}</p>}
         </aside>
-        {selected ? <MemberTerminal key={selected.resourceId} bookmark={selected} onEnd={() => setActive(null)} /> : <div className='member-empty'>{t('Select an authorized SSH bookmark to connect.', '选择已授权的 SSH 书签开始连接。')}</div>}
+        {selected ? <MemberTerminal key={selected.resourceId + ':' + connectionMode} mode={connectionMode === 'sftp' ? 'sftp' : 'auto'} bookmark={connectionMode === 'sftp' ? { ...selected, terminal: false } : selected} onEnd={() => setActive(null)} /> : <div className='member-empty'>{t('Select an authorized SSH bookmark to connect.', '选择已授权的 SSH 书签开始连接。')}</div>}
       </div>
-      {editor && <MemberBookmarkEditor key={editor === 'create' ? 'create' : editor.resourceId} target={editor} close={() => setEditor(null)} refresh={refresh} />}
+      {editor && (editor === 'create' ? data.canCreate : data.bookmarks.some(row => row.resourceId === editor.resourceId && row.canEdit)) && <MemberBookmarkEditor key={editor === 'create' ? 'create' : editor.resourceId} target={editor} close={() => setEditor(null)} refresh={refresh} />}
     </main>
   )
 }

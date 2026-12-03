@@ -503,3 +503,23 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 - Four focused tests and a production Vite build passed on the development
   machine; browser acceptance and public deployment were not yet verified
   when its connector became unavailable.
+
+## v6.0.6-plus.63 — Independent member SFTP and delegated native bookmark editing
+
+- Add a separate SFTP connection entry for users with browse permission.
+  It opens only the SSH SFTP subsystem, without requiring a remote shell.
+  Existing per-operation grants and trusted host-key validation remain
+  mandatory. SSH-only roles do not gain SFTP rights automatically.
+- Native bookmark forms expose only supported basic connection fields to
+  users with edit permission. Saving uses the existing atomic,
+  authorization-checked member mutation endpoint; no shared database RPC
+  is exposed. Users without edit grants see a permission notice instead
+  of editable controls. Unsupported group, duplicate, import and creation
+  controls are withheld from the native preview.
+- Browser acceptance with synthetic accounts confirmed unauthorized
+  editing is blocked (including direct HTTP requests) and an authorized
+  native form save persists to the original SQLite database.
+- Real loopback SSH/SFTP protocol integration confirmed separate
+  subsystem connections, directory listing, downloads, non-overwriting
+  uploads, deletion and repeated operations when the remote shell is
+  refused. 261 Node tests and production Vite build passed.
