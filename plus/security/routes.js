@@ -10,7 +10,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     try {
       store = openSecurityStore(directory)
       const saved = store.publicSettings()
-      res.json({ ...saved, runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, hasPrevious: store.hasPrevious(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {

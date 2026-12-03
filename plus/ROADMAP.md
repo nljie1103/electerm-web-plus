@@ -160,3 +160,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   test uses actual account, policy and vault stores: grants resolve credentials,
   revoked grants and disabled accounts deny. No role-management browser API or
   upstream dispatcher wiring yet. Focused regression 54/54 passed.
+
+- Added initial native React/Ant Design security settings dialog, visible only
+  for authenticated opt-in installations outside recovery mode. Read saved
+  overrides, select explicit changes, replace/clear secret fields without
+  revealing saved values, show saved/running revision, save/restore and sign
+  out for fresh login. Drafts stay in memory and are cleared on write attempts
+  or close. GET now reports whether a previous revision exists. Warning:
+  external services and TOTP enrollment remain unverified; keep host recovery
+  access. Focused API/security tests 54/54 and JSX transform/changed-file lint
+  passed. Full Vite build and interactive browser validation pending.

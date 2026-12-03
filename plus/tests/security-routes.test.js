@@ -37,7 +37,7 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const data = await response.json()
-    assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, runningRevision: 0, restartRequired: true })
+    assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, hasPrevious: true, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
     const put = (revision, patch, origin = base) => fetch(path, {
       method: 'PUT',
@@ -78,6 +78,6 @@ test('management settings require real authentication and redact secrets', async
     assert.deepEqual(await restored.json(), { revision: 3, runningRevision: 0, restartRequired: true })
     assert.equal(store.read().value.CAPTCHA_TYPE, 'none')
   }
-  assert.throws(() => store.save(1, { SMTP_HOST: 'bad\nvalue' }), /Invalid/)
+  assert.throws(() => store.save(3, { SMTP_HOST: 'bad' + String.fromCharCode(10) + 'value' }), /Invalid/)
   assert.equal(store.save(3, { SMTP_HOST: 'mail.example' }), 4)
 })

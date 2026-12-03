@@ -116,7 +116,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
     }
     // Authenticate existing data before allowing callers to proceed.
     read()
-    return Object.freeze({ read, publicSettings, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
+    return Object.freeze({ read, publicSettings, hasPrevious: () => !!previous.get(), save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
   } catch (err) {
     db.close()
     throw err

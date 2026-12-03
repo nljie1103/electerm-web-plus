@@ -1,0 +1,148 @@
+import { useState, useRef } from 'react'
+import { Alert, Button, Checkbox, Input, Modal, Select, Space } from 'antd'
+import { SafetyOutlined } from '@ant-design/icons'
+
+const fields = [
+  ['CAPTCHA_TYPE', ['none', 'image', 'slider', 'tencent', 'geetest']],
+  ['ENABLE_EMAIL_2FA', ['0', '1']],
+  ['SMTP_HOST'], ['SMTP_PORT'], ['SMTP_USER'], ['SMTP_PASS', 'secret'],
+  ['SMTP_FROM'], ['AUTH_EMAIL'],
+  ['ENABLE_TOTP', ['0', '1']], ['TOTP_SECRET', 'secret'],
+  ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
+  ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret']
+]
+
+export default function SecuritySettings () {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState(null)
+  const [patch, setPatch] = useState({})
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+  const pending = useRef(false)
+  const zh = /^zh/i.test(String(window.store?.config?.language || navigator.language))
+  const t = (en, cn) => zh ? cn : en
+  const url = window.et.url('/api/plus/security-settings')
+  const request = (path, method = 'GET', body) => window.fetch(path, {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  })
+  const load = async () => {
+    const response = await request(url)
+    if (!response.ok) throw new Error('load')
+    setData(await response.json())
+  }
+  const run = async fn => {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setMessage(null)
+    try { await fn() } catch {
+      setMessage({ type: 'error', text: t('Request failed. Check the server and sign-in state.', '请求失败，请检查服务及登录状态。') })
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  const show = () => {
+    setOpen(true)
+    setData(null)
+    setPatch({})
+    run(load)
+  }
+  const close = () => {
+    if (pending.current) return
+    setPatch({})
+    setData(null)
+    setMessage(null)
+    setOpen(false)
+  }
+  const update = (key, value) => setPatch(previous => ({ ...previous, [key]: value }))
+  const edit = (key, kind, enabled) => {
+    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (Array.isArray(kind) ? kind[0] : ''))
+    else {
+      setPatch(previous => {
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
+    }
+  }
+  const write = restore => run(async () => {
+    let response
+    try {
+      response = await request(restore ? url + '/restore' : url, restore ? 'POST' : 'PUT', restore ? { revision: data.revision } : { revision: data.revision, patch })
+    } finally {
+      // Sensitive drafts are never persisted, and are cleared after any attempt.
+      setPatch({})
+    }
+    if (!response.ok) {
+      const messages = {
+        400: t('Invalid configuration. Check the fields and sign in again.', '配置不合法，请检查字段后重新登录。'),
+        401: t('Sign in again.', '请重新登录。'),
+        403: t('A fresh complete sign-in is required.', '需要重新完成登录及验证。'),
+        409: t('Settings changed or no history is available. Reload and sign in again.', '配置版本冲突或没有历史记录，请刷新并重新登录。')
+      }
+      setMessage({ type: 'error', text: messages[response.status] || t('Save failed.', '保存失败。') })
+      await load()
+      return
+    }
+    await load()
+    setMessage({ type: 'success', text: t('Saved. Restart the server to apply changes.', '已保存，重启服务后生效。') })
+  })
+  const relogin = () => run(async () => {
+    if (!window.confirm(t('Sign out and discard unsaved changes? Open terminal sessions may close.', '退出并丢弃未保存修改？当前终端会话可能关闭。'))) return
+    setPatch({})
+    const response = await request(window.et.url('/api/logout'), 'POST', {})
+    if (!response.ok) throw new Error('logout')
+    window.location.reload()
+  })
+  return (
+    <>
+      <button type='button' className='plus-security-control' title={t('Login security', '登录安全')} aria-label={t('Login security', '登录安全')} onClick={show}>
+        <SafetyOutlined />
+      </button>
+      <Modal open={open} title={t('Login security settings', '登录安全设置')} onCancel={close} footer={null} width={680} destroyOnClose>
+        <Space direction='vertical' style={{ width: '100%' }}>
+          <Alert type='warning' showIcon message={t('Sign in again before saving. Each full sign-in permits one change for two minutes. Changes require a server restart. Keep host recovery access; external provider delivery is not verified.', '保存前需重新登录，每次完整登录仅授权一次修改、两分钟内有效。配置重启后生效。请保留主机恢复权限；外部服务尚未验证。')} />
+          {message && <Alert type={message.type} showIcon message={message.text} />}
+          {data && (
+            <>
+              <div>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</div>
+              {data.restartRequired && <Alert type='info' message={t('Restart required', '等待重启')} />}
+              {fields.map(([key, kind]) => {
+                const enabled = Object.hasOwn(patch, key)
+                const secret = kind === 'secret'
+                const stored = secret ? data.configuredSecrets[key] : Object.hasOwn(data.settings, key)
+                return (
+                  <div key={key}>
+                    <Checkbox checked={enabled} disabled={busy} onChange={e => edit(key, kind, e.target.checked)}>{key}</Checkbox>
+                    {!enabled
+                      ? <span>{stored ? (secret ? t('Configured (hidden)', '已配置（隐藏）') : String(data.settings[key])) : t('No saved override', '无持久化覆盖值')}</span>
+                      : Array.isArray(kind)
+                        ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
+                        : secret
+                          ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
+                          : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
+                  </div>
+                )
+              })}
+            </>
+          )}
+          <Space wrap>
+            <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
+            <Button onClick={() => { setPatch({}); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
+            <Button type='primary' disabled={busy || !data || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
+            <Button
+              danger disabled={busy || !data?.hasPrevious} onClick={() => {
+                if (window.confirm(t('Restore previous saved settings?', '恢复上一版已保存配置？'))) write(true)
+              }}
+            >{t('Restore previous', '恢复上一版')}
+            </Button>
+          </Space>
+        </Space>
+      </Modal>
+    </>
+  )
+}

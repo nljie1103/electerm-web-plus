@@ -104,6 +104,7 @@ export async function index (req, res) {
     isWebApp: true,
     captchaType: process.env.CAPTCHA_TYPE || 'none',
     authEnabled: !!process.env.ENABLE_AUTH,
+    plusSecuritySettings: !!process.env.ENABLE_AUTH && !!process.env.PLUS_SECURITY_DIR && process.env.PLUS_SECURITY_RECOVERY !== '1',
     disableUpgradeCheck: true,
     extIconPath: cdn + extIconPath,
     basePath,
