@@ -20,7 +20,13 @@ async function request (path, body = {}) {
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}))
-    const error = new Error(detail.error === 'admin-session-active'
+    const loginErrors = {
+      'member-credentials-invalid': t('Incorrect username or password, or account disabled.', '用户名或密码错误，或账户已停用。'),
+      'member-captcha-invalid': t('CAPTCHA receipt expired or invalid. Complete verification again.', '人机验证凭证已过期或无效，请重新完成验证。'),
+      'member-totp-invalid': t('Incorrect or already used authenticator code. Try the next code.', '身份验证器验证码错误或已使用，请使用下一组验证码。'),
+      'member-challenge-expired': t('Second-factor session expired. Return to password sign-in.', '二次验证会话已过期，请返回密码登录。')
+    }
+    const error = new Error(loginErrors[detail.error] || (detail.error === 'admin-session-active'
       ? t('Sign out of the administrator account or use a private browser window.', '请先退出管理员账户，或使用无痕窗口。')
       : detail.error === 'totp-enrollment-required'
         ? t('Ask your administrator to enroll your personal authenticator.', '请联系管理员为此账户绑定独立身份验证器。')
@@ -32,7 +38,7 @@ async function request (path, body = {}) {
               ? t('Too many requests. Try again later.', '请求过于频繁，请稍后重试。')
               : response.status === 401
                 ? t('Invalid credentials, verification or expired session.', '账户、验证码错误或会话已过期。')
-                : t('Request failed. Refresh or contact the administrator.', '请求失败，请刷新或联系管理员。'))
+                : t('Request failed. Refresh or contact the administrator.', '请求失败，请刷新或联系管理员。')))
     error.status = response.status
     throw error
   }
@@ -49,8 +55,6 @@ function toBase64 (bytes) {
 }
 
 function MemberLogin () {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [captcha, setCaptcha] = useState(null)
   const [answers, setAnswers] = useState({})
   const [pending, setPending] = useState(null)
@@ -74,13 +78,20 @@ function MemberLogin () {
   const ready = captcha && (captcha.type === 'none' || (progress.receipt && progress.expires > Date.now()))
   const submit = async event => {
     event.preventDefault()
-    if (submitting.current || (pending ? !/^\d{6}$/.test(code) : !username || !password || !ready)) return
+    if (submitting.current || (pending ? !/^\d{6}$/.test(code) : !ready)) return
+    // Read actual DOM values, including browser/password-manager autofill.
+    const fields = new FormData(event.currentTarget)
+    const username = String(fields.get('username') || '').trim()
+    const password = String(fields.get('password') || '')
+    if (!pending && (!username || !password)) {
+      setError(t('Enter your username and password.', '请输入用户名和密码。'))
+      return
+    }
     submitting.current = true
     setBusy(true)
     setError('')
     try {
       const result = await request('/login', pending ? { challengeId: pending, code } : { username, password, captchaId: captcha?.id, captchaReceipt: progress.receipt })
-      setPassword('')
       setCode('')
       if (result.totp) {
         setPending(result.challengeId)
@@ -103,15 +114,15 @@ function MemberLogin () {
           ? <Input aria-label={t('Authenticator code', '身份验证器验证码')} placeholder={t('Six-digit authenticator code', '六位身份验证器验证码')} value={code} inputMode='numeric' autoComplete='one-time-code' maxLength={6} onChange={e => setCode(e.target.value)} />
           : (
             <>
-              <Input aria-label={t('Username', '用户名')} placeholder={t('Username', '用户名')} value={username} autoComplete='username' maxLength={64} onChange={e => setUsername(e.target.value)} />
-              <Input.Password aria-label={t('Password', '密码')} placeholder={t('Password', '密码')} value={password} autoComplete='current-password' maxLength={1024} onChange={e => setPassword(e.target.value)} />
+              <Input aria-label={t('Username', '用户名')} placeholder={t('Username', '用户名')} name='username' autoComplete='username' maxLength={64} />
+              <Input.Password aria-label={t('Password', '密码')} placeholder={t('Password', '密码')} name='password' autoComplete='current-password' maxLength={1024} />
               {loading && <Spin size='small' />}
               {captcha && captcha.type !== 'none' && <CaptchaGroup key={captcha.id} challenge={captcha} answers={answers} setAnswers={setAnswers} lang={lang} mode='dark' labels={labels} progress={progress} onError={() => setError(t('CAPTCHA failed. Retry.', '验证码加载失败，请重试。'))} onRefresh={refresh} allowRefresh={!loading && !busy} disabled={loading || busy} />}
               {!captcha && !loading && <Button onClick={refresh}>{t('Reload verification', '刷新验证')}</Button>}
             </>
             )}
         {error && <Alert type='error' showIcon message={error} />}
-        <Button type='primary' htmlType='submit' block loading={busy} disabled={pending ? !/^\d{6}$/.test(code) : !username || !password || !ready}>{t('Sign in', '登录')}</Button>
+        <Button type='primary' htmlType='submit' block loading={busy} disabled={pending ? !/^\d{6}$/.test(code) : !ready}>{t('Sign in', '登录')}</Button>
         {pending && <Button type='link' onClick={() => { setPending(null); setCode(''); setError(''); refresh() }}>{t('Back to password', '返回密码登录')}</Button>}
         <a className='member-muted' href={window.et.url('/')}>{t('Administrator sign-in', '管理员登录')}</a>
       </form>

@@ -434,3 +434,18 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   non-SSH protocols and unrestricted native administrator features remain
   unavailable to members. The original PLUS_MULTI_USER startup guard still
   protects the upstream process-global runtime.
+
+## v6.0.6-plus.59 — Member login diagnostics and autofill
+
+- Read username and password from the submitted native form, not cached
+  React input state. Trim username whitespace only; passwords stay exact.
+- Return bounded failure categories for invalid CAPTCHA receipts, invalid
+  credentials (including inactive/nonexistent accounts), invalid TOTP, and
+  expired second-factor challenges. Log only the fixed failure category.
+  Existing rate limits, CAPTCHA consumption, and MFA checks stay in place.
+- Combined hCaptcha/reCAPTCHA fixture tests verify success, wrong password
+  and receipt replay rejection. 177 focused regression tests and Vite build
+  passed. Isolated Chromium verified native DOM-only autofill success and
+  the wrong-password diagnostic; live account passwords were not inspected
+  or reset. Actual production failure category remains to be confirmed on
+  the next user sign-in.

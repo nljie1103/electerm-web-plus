@@ -168,27 +168,28 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     for (const [key, row] of pending) if (row.expires <= now) pending.delete(key)
     const failure = failures.get(ip)
     if (failure?.retry > now || (!failure && failures.size >= 4096)) return res.set('Retry-After', '10').sendStatus(429)
-    const fail = () => {
+    const fail = reason => {
       const count = (failures.get(ip)?.count || 0) + 1
       failures.set(ip, { count, until: now + 15 * minute, retry: now + (count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000) })
-      return res.status(401).json({ error: 'login-invalid' })
+      console.warn('[member-auth] login rejected:', reason)
+      return res.status(401).json({ error: reason })
     }
     if (req.body?.challengeId !== undefined) {
       const entry = pending.get(req.body.challengeId)
-      if (!entry || entry.expires <= now || entry.origin !== req.headers.origin || entry.ip !== ip || entry.browser !== getCookie(req, challengeCookie) || !accounts.isCurrent(entry.account)) return fail()
-      if (!factors.verify(entry.account.id, req.body.code, now)) return fail()
+      if (!entry || entry.expires <= now || entry.origin !== req.headers.origin || entry.ip !== ip || entry.browser !== getCookie(req, challengeCookie) || !accounts.isCurrent(entry.account)) return fail('member-challenge-expired')
+      if (!factors.verify(entry.account.id, req.body.code, now)) return fail('member-totp-invalid')
       pending.delete(req.body.challengeId)
       failures.delete(ip)
       return issue(req, res, sessions, entry.account)
     }
-    if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string' || Buffer.byteLength(req.body.password) > 1024) return fail()
+    if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string' || Buffer.byteLength(req.body.password) > 1024) return fail('member-credentials-invalid')
     const engine = captchaEngine()
     // Member authentication never uses the administrator IP whitelist.
-    if (!await engine.verifyCaptcha(req, now)) return fail()
+    if (!await engine.verifyCaptcha(req, now)) return fail('member-captcha-invalid')
     let account
     try { account = await accounts.authenticate(req.body.username, req.body.password) } catch { return res.sendStatus(429) }
     if (!enabled || generation !== epoch || engine !== mfa) return res.sendStatus(409)
-    if (!account || !accounts.isCurrent(account)) return fail()
+    if (!account || !accounts.isCurrent(account)) return fail('member-credentials-invalid')
     if (factors.has(account.id)) {
       if (pending.size >= 1024) return res.sendStatus(429)
       const browser = getCookie(req, challengeCookie) || token()

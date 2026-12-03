@@ -99,7 +99,12 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
     const response = await request(memberPath + '/login', 'POST', { username, password, captchaId: captcha.id, captchaReceipt: proof.receipt }, cc)
     return { response, cc }
   }
-  assert.equal((await request(memberPath + '/login', 'POST', { username: 'alice', password: 'fixture-account-password' })).status, 401)
+  const withoutCaptcha = await request(memberPath + '/login', 'POST', { username: 'alice', password: 'fixture-account-password' })
+  assert.equal(withoutCaptcha.status, 401)
+  assert.equal((await withoutCaptcha.json()).error, 'member-captcha-invalid')
+  const wrongPassword = await login('alice', 'fixture-wrong-password')
+  assert.equal(wrongPassword.response.status, 401)
+  assert.equal((await wrongPassword.response.json()).error, 'member-credentials-invalid')
   assert.equal((await request(memberPath + '/captcha', 'POST', {}, adminCookie)).status, 409)
   const logged = await login('alice')
   assert.equal(logged.response.status, 200)
@@ -182,4 +187,67 @@ test('member authenticator secret is encrypted and consumed steps cannot replay'
   assert.equal(factors.verify('fixture', code, now), false)
   assert.equal(factors.verify('fixture', totp.generate({ timestamp: now + 30000 }), now + 30000), true)
   assert.equal(factors.verify('fixture', totp.generate({ timestamp: now + 30000 }), now + 30000), false)
+})
+
+test('member combined cloud CAPTCHA receipts distinguish incorrect credentials from missing or reused proof', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'plus-member-combination-'))
+  const app = express()
+  app.use(express.json())
+  const env = { ENABLE_AUTH: '1', HOST: '127.0.0.1', CAPTCHA_TYPE: 'hcaptcha,recaptcha' }
+  const auth = createBrowserAuth({ ...env, CAPTCHA_TYPE: 'none', SERVER_PASS: 'fixture-admin-password' }, '')
+  app.post('/api/login', auth.login)
+  const db = async () => []
+  const accountStore = mountAccountManagement(app, auth, root, db)
+  const calls = []
+  const member = mountMemberRuntime(app, auth, root, accountStore, db, env, '', {
+    mfaOptions: {
+      cloudProviders: Object.fromEntries(['hcaptcha', 'recaptcha'].map(provider => [provider, {
+        publicConfig: { sitekey: 'fixture' },
+        verify: async () => { calls.push(provider); return true }
+      }]))
+    }
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { member.invalidate(); server.close(); rmSync(root, { recursive: true, force: true }) })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const req = (path, method, body, cookie = '') => fetch(base + path, {
+    method, headers: { origin: base, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body)
+  })
+  const admin = (await req('/api/login', 'POST', { password: 'fixture-admin-password' })).headers.get('set-cookie').split(';')[0]
+  assert.equal((await req('/api/plus/accounts', 'POST', { name: 'fixture', password: 'fixture-account-password' }, admin)).status, 201)
+  assert.equal((await req('/api/plus/member-mode', 'PUT', { enabled: true }, admin)).status, 200)
+  const path = '/api/plus/member'
+  let browser = ''
+  const post = (suffix, body) => req(path + suffix, 'POST', body, browser)
+  async function proof () {
+    const response = await post('/captcha', {})
+    assert.equal(response.status, 200)
+    browser = response.headers.get('set-cookie').split(';')[0]
+    const batch = await response.json()
+    assert.equal(batch.type, 'multiple')
+    let receipt
+    for (const [index, part] of batch.challenges.entries()) {
+      const result = await post('/captcha/verify', { captchaId: batch.id, part: part.answerKey || part.type, partId: part.id, proof: { token: 'fixture-' + part.type + '-' + calls.length } })
+      assert.equal(result.status, 200)
+      const data = await result.json()
+      if (!index) assert.equal(data.receipt, undefined)
+      else receipt = data.receipt
+    }
+    assert.match(receipt, /^[a-f0-9]{64}$/)
+    return { captchaId: batch.id, captchaReceipt: receipt }
+  }
+  const payload = { username: 'fixture', password: 'fixture-account-password' }
+  const first = await proof()
+  const wrong = await post('/login', { ...first, ...payload, password: 'fixture-wrong-password' })
+  assert.equal(wrong.status, 401)
+  assert.equal((await wrong.json()).error, 'member-credentials-invalid')
+  const replay = await post('/login', { ...first, ...payload })
+  assert.equal(replay.status, 401)
+  assert.equal((await replay.json()).error, 'member-captcha-invalid')
+  const second = await proof()
+  const success = await post('/login', { ...second, ...payload })
+  assert.equal(success.status, 200)
+  assert.match(success.headers.get('set-cookie'), /^electerm_member=/)
+  assert.deepEqual(calls, ['hcaptcha', 'recaptcha', 'hcaptcha', 'recaptcha'])
 })
