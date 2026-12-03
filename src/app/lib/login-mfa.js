@@ -90,9 +90,62 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   let rendering = 0
   const issuing = new Set()
   const generationBudget = securityState.generationBudget ??= []
+  async function generatePart ({ provider, key, subtype }, id, partId) {
+    const generated = provider === 'tianai' ? await tianai.generate(subtype) : null
+    const { answer, publicData } = generated
+      ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
+      : cloudTypes.has(provider)
+        ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
+        : provider === 'image'
+          ? await characterFactory()
+          : await (async () => {
+            const challenge = await altcha.generate()
+            return { answer: challenge, publicData: { type: provider, challenge } }
+          })()
+    return { answer, part: { ...publicData, id: partId, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) } }
+  }
+
+  async function retryPart (req, res, browserKey, now) {
+    const { captchaId, retryPart: key } = req.body
+    const entry = captchas.get(captchaId)
+    if (!browserKey || !bound(entry, req, now) || entry.browserKey !== browserKey) return res.sendStatus(410)
+    if (!entry.independent || entry.receipt || entry.verified?.has(key)) return res.sendStatus(409)
+    const requirement = entry.requirements.find(p => p.key === key)
+    if (!requirement || entry.verifying || entry.retrying) return res.sendStatus(409)
+    // A widget can fail before delivering a proof. Only unverified parts may
+    // be replaced, and every replacement consumes the existing generation budget.
+    const ip = req.socket.remoteAddress
+    clean(requests, now)
+    while (generationBudget.length && generationBudget[0] <= now - minute) generationBudget.shift()
+    const recent = requests.get(ip)
+    if (generationBudget.length >= 60 || recent?.count >= 8 || (!recent && requests.size >= maxEntries) || rendering >= 4) return res.set('Retry-After', '60').sendStatus(429)
+    requests.set(ip, { count: (recent?.count || 0) + 1, expires: recent?.expires || now + minute })
+    generationBudget.push(now)
+    entry.retrying = true
+    rendering++
+    try {
+      const partId = token()
+      const { part, answer } = await generatePart(requirement, partId, partId)
+      if (captchas.get(captchaId) !== entry || !bound(entry, req, Date.now())) return res.sendStatus(410)
+      if (entry.idle) part.waiting = true
+      entry.answers[key] = answer
+      const index = entry.requirements.indexOf(requirement)
+      entry.publicData.challenges[index] = part
+      entry.failed.delete(key)
+      res.json({ part, expiresInMs: entry.expires - Date.now() })
+    } catch { res.sendStatus(503) } finally {
+      entry.retrying = false
+      rendering--
+    }
+  }
+
   async function challenge (req, res, browserKey) {
     const now = Date.now()
     if (type === 'none') return res.json({ type })
+    if (req.body?.retryPart !== undefined) {
+      if (typeof req.body.retryPart !== 'string' || typeof req.body.captchaId !== 'string') return res.sendStatus(400)
+      return retryPart(req, res, browserKey, now)
+    }
     clean(captchas, now)
     clean(requests, now)
     const ip = req.socket.remoteAddress
@@ -106,6 +159,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
           expiresInMs: entry.expires - now,
           waiting: entry.idle === true,
           verifiedParts: [...(entry.verified || [])],
+          failedParts: [...(entry.failed || [])],
           ...(entry.receipt ? { receipt: entry.receipt } : {})
         })
       }
@@ -137,26 +191,16 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         : tianaiAll
           ? tianaiTypes.map(subtype => ({ provider, key: 'tianai:' + subtype, subtype }))
           : [{ provider, key: provider, subtype: tianaiTypes[randomInt(tianaiTypes.length)] }])
-      for (const { provider, key, subtype } of requirements) {
-        const generated = provider === 'tianai' ? await tianai.generate(subtype) : null
-        const { answer, publicData } = generated
-          ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
-          : cloudTypes.has(provider)
-            ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
-            : provider === 'image'
-              ? await characterFactory()
-              : await (async () => {
-                const challenge = await altcha.generate()
-                return { answer: challenge, publicData: { type: provider, challenge } }
-              })()
-        answers[key] = answer
-        parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
+      for (const requirement of requirements) {
+        const { part, answer } = await generatePart(requirement, id, requirements.length === 1 ? id : id + '-' + requirement.key)
+        answers[requirement.key] = answer
+        parts.push(part)
       }
       if (browserKey && idleCloud) for (const part of parts) part.waiting = true
       const publicData = requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts }
       const idle = !!browserKey && idleCloud
       const lifetime = idle ? idleLifetime : 2 * minute
-      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, expires: Date.now() + lifetime })
+      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, independent: !!browserKey && requirements.length > 1, failed: new Set(), expires: Date.now() + lifetime })
       res.json(browserKey ? { ...publicData, expiresInMs: lifetime, verifiedParts: [], ...(idle ? { waiting: true } : {}) } : publicData)
     } catch {
       res.sendStatus(503)
@@ -204,16 +248,27 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     }
     const part = entry.requirements.find(item => item.key === key)
     if (!part || entry.receipt || entry.verified?.has(key)) return { status: 409 }
-    if (entry.verifying) return { status: 409 }
+    if (entry.verifying || entry.retrying || entry.failed.has(key)) return { status: 409 }
+    const widget = entry.independent ? entry.publicData.challenges[entry.requirements.indexOf(part)] : null
+    if (widget && req.body?.partId !== widget.id) return { status: 409 }
     if (entry.idle) {
       entry.idle = false
       entry.expires = now + 2 * minute
     }
     entry.verified ??= new Set()
     entry.verifying = true
-    const passed = await verifyPart(entry, part, proof, req, id, now)
+    const passed = await verifyPart(entry, part, proof, req, widget?.cdata || id, now)
     entry.verifying = false
-    if (!passed || captchas.get(id) !== entry || !bound(entry, req, Date.now())) {
+    if (captchas.get(id) !== entry || !bound(entry, req, Date.now())) {
+      captchas.delete(id)
+      return { status: 401 }
+    }
+    if (!passed) {
+      if (entry.independent) {
+        entry.failed.add(key)
+        delete entry.answers[key]
+        return { status: 422 }
+      }
       captchas.delete(id)
       return { status: 401 }
     }
@@ -227,10 +282,10 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (type === 'none') return true
     const id = req.body?.captchaId
     const entry = captchas.get(id)
-    if (!bound(entry, req, now) || entry.verifying) return false
+    if (!bound(entry, req, now) || entry.verifying || entry.retrying) return false
     // A staged batch can only be consumed with the secret receipt, not the
     // public challenge ID or a client-reported success flag.
-    if (entry.verified || req.body?.captchaReceipt !== undefined) {
+    if (entry.verified || entry.failed.size || req.body?.captchaReceipt !== undefined) {
       if (!entry.receipt || !equal(entry.receipt, req.body?.captchaReceipt)) return false
       captchas.delete(id)
       return true

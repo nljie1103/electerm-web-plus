@@ -127,3 +127,49 @@ test('mixed cloud and local CAPTCHA retains the real local challenge expiry', as
   assert.equal(c.expiresInMs, 120000)
   assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', proof: 'ABCD2' }), Date.now() + 120001)).status, 401)
 })
+
+test('browser combination preserves verified parts across an independent failure and retry', async () => {
+  let renders = 0
+  const calls = []
+  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'hcaptcha,image,recaptcha' }, {
+    characterFactory: async () => {
+      renders++
+      return { answer: 'ABCD2', publicData: { type: 'image', image: 'fixture-' + renders } }
+    },
+    cloudProviders: Object.fromEntries(['hcaptcha', 'recaptcha'].map(provider => [provider, {
+      publicConfig: {},
+      verify: async () => { calls.push(provider); return true }
+    }]))
+  })
+  let body
+  let status = 200
+  const res = { json: value => { body = value }, sendStatus: value => { status = value }, set () { return this } }
+  const get = async (data = {}, browser = 'fixture-browser') => {
+    status = 200
+    await mfa.challenge(req(data), res, browser)
+    return { status, body }
+  }
+  const first = (await get()).body
+  const [h, image, google] = first.challenges
+  const verify = (part, proof) => mfa.verifyCaptchaPart(req({ captchaId: first.id, part: part.type, partId: part.id, proof }), Date.now())
+  assert.equal((await verify(h, { token: 'fixture-h' })).status, 200)
+  assert.equal((await verify(image, 'wrong')).status, 422)
+  assert.equal((await verify(google, { token: 'fixture-g' })).status, 200)
+  assert.equal((await get({ captchaId: first.id, retryPart: 'hcaptcha' })).status, 409)
+  assert.equal((await get({ captchaId: first.id, retryPart: 'image' }, 'other-browser')).status, 410)
+  const resumed = (await get()).body
+  assert.deepEqual(resumed.verifiedParts, ['hcaptcha', 'recaptcha'])
+  assert.deepEqual(resumed.failedParts, ['image'])
+  assert.equal(await mfa.verifyCaptcha(req({ captchaId: first.id, captchaReceipt: first.id }), Date.now()), false)
+  const replacement = (await get({ captchaId: first.id, retryPart: 'image' })).body.part
+  assert.notEqual(replacement.id, image.id)
+  assert.equal(renders, 2)
+  assert.equal((await verify(image, 'ABCD2')).status, 409)
+  const completed = await verify(replacement, 'ABCD2')
+  assert.equal(completed.status, 200)
+  assert.match(completed.receipt, /^[a-f0-9]{64}$/)
+  assert.deepEqual(calls, ['hcaptcha', 'recaptcha'])
+  const final = req({ captchaId: first.id, captchaReceipt: completed.receipt })
+  assert.equal(await mfa.verifyCaptcha(final, Date.now()), true)
+  assert.equal(await mfa.verifyCaptcha(final, Date.now()), false)
+})

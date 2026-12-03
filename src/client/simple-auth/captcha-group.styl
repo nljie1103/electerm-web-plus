@@ -157,3 +157,21 @@
   > div > div
     background transparent
     line-height 0
+
+.plus-native-hcaptcha .plus-native-captcha-widget
+  iframe
+    color-scheme normal
+
+.plus-captcha-part-error
+  display flex
+  align-items center
+  justify-content center
+  flex-wrap wrap
+  gap 6px
+  font-size 13px
+
+// hCaptcha's dark checkbox still paints a one-pixel light outline.
+// Clip only that outer outline of the embedded waiting widget, not its
+// contents or the vendor's challenge overlay appended elsewhere.
+.login-page[data-theme='dark'] .plus-native-hcaptcha .plus-native-captcha-widget iframe
+  clip-path inset(1px round 3px)
