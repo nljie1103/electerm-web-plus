@@ -58,9 +58,11 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
   privatePath(dbPath)
   const db = new DatabaseSync(dbPath)
   try {
-    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL)')
+    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS security_previous (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL)')
     const get = db.prepare('SELECT revision,data FROM security_settings WHERE id=1')
     const put = db.prepare('INSERT INTO security_settings(id,revision,data) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
+    const previous = db.prepare('SELECT revision,data FROM security_previous WHERE id=1')
+    const putPrevious = db.prepare('INSERT INTO security_previous(id,revision,data) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
     const encrypt = value => {
       const nonce = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', key, nonce)
@@ -91,16 +93,19 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
       }
       return { revision, settings, configuredSecrets }
     }
-    function save (expectedRevision, patch) {
-      validate(patch)
+    function update (expectedRevision, patch, restore = false) {
+      if (!restore) validate(patch)
       if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('Invalid revision')
       db.exec('BEGIN IMMEDIATE')
       try {
         const { revision, value } = read()
         if (revision !== expectedRevision) throw Object.assign(new Error('Settings revision conflict'), { code: 'PLUS_REVISION_CONFLICT' })
-        const next = { ...value, ...patch }
+        const prior = restore ? previous.get() : null
+        if (restore && !prior) throw Object.assign(new Error('No previous settings'), { code: 'PLUS_NO_PREVIOUS' })
+        const next = restore ? decrypt(prior.data) : { ...value, ...patch }
         validate(next)
         if (validateEffective) validateEffective(Object.freeze(next))
+        putPrevious.run(revision, encrypt(value))
         put.run(revision + 1, encrypt(next))
         db.exec('COMMIT')
         return revision + 1
@@ -111,7 +116,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
     }
     // Authenticate existing data before allowing callers to proceed.
     read()
-    return Object.freeze({ read, publicSettings, save, close: () => db.close() })
+    return Object.freeze({ read, publicSettings, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
   } catch (err) {
     db.close()
     throw err

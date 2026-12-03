@@ -64,7 +64,20 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(store.read().value.SMTP_PASS, 'fixture-secret')
     assert.equal(store.read().value.CAPTCHA_TYPE, 'image')
     assert.equal(env.CAPTCHA_TYPE, undefined)
+    const restore = revision => fetch(path + '/restore', {
+      method: 'POST',
+      headers: { ...headers, origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ revision })
+    })
+    assert.equal((await restore(2)).status, 403)
+    await relogin()
+    assert.equal((await restore(1)).status, 409)
+    await relogin()
+    const restored = await restore(2)
+    assert.equal(restored.status, 200)
+    assert.deepEqual(await restored.json(), { revision: 3, runningRevision: 0, restartRequired: true })
+    assert.equal(store.read().value.CAPTCHA_TYPE, 'none')
   }
   assert.throws(() => store.save(1, { SMTP_HOST: 'bad\nvalue' }), /Invalid/)
-  assert.equal(store.save(2, { SMTP_HOST: 'mail.example' }), 3)
+  assert.equal(store.save(3, { SMTP_HOST: 'mail.example' }), 4)
 })

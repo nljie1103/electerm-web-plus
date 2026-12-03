@@ -125,3 +125,11 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   Provider delivery/enrollment verification, explicit rollback UI, browser UI,
   full build and full suite remain pending. Failed write attempts consume the
   fresh authorization; re-login before retrying. Recovery remains host-only.
+
+- Added encrypted single-generation settings history and explicit restore API
+  POST /api/plus/security-settings/restore with JSON revision, fresh login,
+  origin checks, monotonic revision and effective validation in the same
+  transaction. Restore swaps the current and previous values; no automatic
+  rollback or live policy changes. Existing installations gain history on
+  their next save. Focused regression 47/47 and changed-file lint passed.
+  External provider verification and UI remain pending.

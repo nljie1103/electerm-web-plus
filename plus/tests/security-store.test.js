@@ -76,3 +76,35 @@ test('effective validation sees merged settings and rolls back rejected transact
   assert.throws(() => store.save(3, { TOTP_SECRET: '' }), /Missing/)
   assert.equal(store.read().revision, 3)
 })
+
+test('previous encrypted settings can be restored with monotonic revisions', t => {
+  const dir = directory(t)
+  let store = openSecurityStore(dir)
+  assert.throws(() => store.restore(0), /No previous/)
+  store.save(0, { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'image' })
+  store.save(1, { SMTP_PASS: 'replacement', CAPTCHA_TYPE: 'none' })
+  store.close()
+  store = openSecurityStore(dir)
+  t.after(() => store.close())
+  assert.throws(() => store.restore(1), /conflict/)
+  assert.equal(store.restore(2), 3)
+  assert.deepEqual(store.read(), { revision: 3, value: { SMTP_PASS: 'previous-fixture-secret', CAPTCHA_TYPE: 'image' } })
+  assert.equal(readFileSync(join(dir, 'settings.sqlite')).includes('previous-fixture-secret'), false)
+  assert.equal(store.restore(3), 4)
+  assert.equal(store.read().value.SMTP_PASS, 'replacement')
+})
+
+test('restore validates previous settings before committing', t => {
+  let reject = false
+  const store = openSecurityStore(directory(t), {
+    validateEffective: value => {
+      if (reject && value.CAPTCHA_TYPE === 'image') throw new Error('Rejected')
+    }
+  })
+  t.after(() => store.close())
+  store.save(0, { CAPTCHA_TYPE: 'image' })
+  store.save(1, { CAPTCHA_TYPE: 'none' })
+  reject = true
+  assert.throws(() => store.restore(2), /Rejected/)
+  assert.deepEqual(store.read(), { revision: 2, value: { CAPTCHA_TYPE: 'none' } })
+})

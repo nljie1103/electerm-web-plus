@@ -17,11 +17,11 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
-  app.put('/api/plus/security-settings', auth.requireFreshManagementSession, (req, res) => {
+  function write (req, res, restore = false) {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      Object.keys(body).length !== 2 || !Object.hasOwn(body, 'revision') || !Object.hasOwn(body, 'patch')) return res.sendStatus(400)
+      Object.keys(body).length !== (restore ? 1 : 2) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
     let store
     try {
       store = openSecurityStore(directory, {
@@ -29,12 +29,14 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
           try { createLoginMfa({ ...bootstrapEnv, ...value }) } catch { throw new TypeError('Invalid effective settings') }
         }
       })
-      const revision = store.save(body.revision, body.patch)
+      const revision = restore ? store.restore(body.revision) : store.save(body.revision, body.patch)
       res.json({ revision, runningRevision, restartRequired: revision !== runningRevision })
     } catch (err) {
-      res.sendStatus(err instanceof TypeError ? 400 : err.code === 'PLUS_REVISION_CONFLICT' ? 409 : 503)
+      res.sendStatus(err instanceof TypeError ? 400 : ['PLUS_REVISION_CONFLICT', 'PLUS_NO_PREVIOUS'].includes(err.code) ? 409 : 503)
     } finally {
       store?.close()
     }
-  })
+  }
+  app.put('/api/plus/security-settings', auth.requireFreshManagementSession, (req, res) => write(req, res))
+  app.post('/api/plus/security-settings/restore', auth.requireFreshManagementSession, (req, res) => write(req, res, true))
 }
