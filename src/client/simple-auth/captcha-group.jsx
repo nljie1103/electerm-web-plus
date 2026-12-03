@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { Button, Input } from 'antd'
 import AltchaCaptcha from './altcha-captcha.jsx'
 import CloudCaptcha from './cloud-captcha.jsx'
 import NativeCaptcha from './native-captcha.jsx'
+import TencentCaptcha from './tencent-captcha.jsx'
 import { CheckCircleOutlined, LoadingOutlined, ReloadOutlined, CloseCircleOutlined } from '@ant-design/icons'
 import './captcha-group.styl'
 import { providers } from './security-form-fields.js'
@@ -36,8 +38,9 @@ const tianaiNames = {
 }
 const names = Object.fromEntries(providers.map(([id, en, cn]) => [id, [en, cn]]))
 
-export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels, mode, test = false, progress }) {
+export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels, mode, test = false, progress, allowRefresh = test }) {
   const parts = captchaParts(challenge)
+  const [imageDraft, setImageDraft] = useState('')
   const update = (type, value) => setAnswers(previous => ({ ...previous, [type]: value }))
   const reset = type => {
     setAnswers(previous => {
@@ -67,18 +70,21 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                 : part.type === 'image'
                   ? (
                     <div className='plus-character-row'>
-                      <Input aria-label={lang === 'zh' ? '请输入图片中的字符' : 'Enter the characters in the image'} placeholder={lang === 'zh' ? '验证码' : 'Code'} value={answers.image || ''} maxLength={5} autoComplete='off' spellCheck={false} disabled={disabled} onChange={e => update('image', e.target.value)} />
-                      <button type='button' title={labels.refreshCaptcha} aria-label={labels.refreshCaptcha} disabled={disabled} onClick={onRefresh}><img src={part.image} alt={lang === 'zh' ? '字符验证码图片' : 'Character CAPTCHA image'} /></button>
+                      <Input aria-label={lang === 'zh' ? '请输入图片中的字符' : 'Enter the characters in the image'} placeholder={lang === 'zh' ? '验证码' : 'Code'} value={progress ? imageDraft : answers.image || ''} maxLength={progress ? 32 : 5} autoComplete='off' spellCheck={false} disabled={disabled} onChange={e => progress ? setImageDraft(e.target.value) : update('image', e.target.value)} />
+                      <button type='button' title={allowRefresh ? labels.refreshCaptcha : undefined} aria-label={allowRefresh ? labels.refreshCaptcha : (lang === 'zh' ? '字符验证码图片' : 'Character CAPTCHA image')} disabled={disabled || !allowRefresh} onClick={onRefresh}><img src={part.image} alt={lang === 'zh' ? '字符验证码图片' : 'Character CAPTCHA image'} /></button>
+                      {progress && <Button size='small' aria-label={lang === 'zh' ? '核验字符验证码' : 'Verify characters'} disabled={disabled || !imageDraft.trim()} onClick={() => update('image', imageDraft)}>{lang === 'zh' ? '验证' : 'Verify'}</Button>}
                     </div>
                     )
                   : part.type === 'altcha'
                     ? <AltchaCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} />
-                    : ['turnstile', 'hcaptcha', 'recaptcha'].includes(part.type)
-                        ? <NativeCaptcha onReset={() => reset(answerKey(part))} challenge={part} lang={lang} mode={mode} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />
-                        : <CloudCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />}
+                    : part.type === 'tencent'
+                      ? <TencentCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />
+                      : ['turnstile', 'hcaptcha', 'recaptcha'].includes(part.type)
+                          ? <NativeCaptcha onReset={() => reset(answerKey(part))} challenge={part} lang={lang} mode={mode} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />
+                          : <CloudCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />}
           </div>
         ))}
-      {(progress?.failed || progress?.verified.length || progress?.pending || !(parts.length === 1 && parts[0].type === 'image')) && <Button type='link' size='small' className='plus-captcha-refresh' icon={<ReloadOutlined />} disabled={disabled} onClick={onRefresh}>{labels.refreshCaptcha}</Button>}
+      {allowRefresh && (progress || !(parts.length === 1 && parts[0].type === 'image')) && <Button type='link' size='small' className='plus-captcha-refresh' icon={<ReloadOutlined />} disabled={disabled} onClick={onRefresh}>{labels.refreshCaptcha}</Button>}
     </div>
   )
 }

@@ -25,13 +25,15 @@
     .ant-input
       min-width 0
       flex 1
-    button
+    button:not(.ant-btn)
       border 0
       padding 0
       background transparent
       cursor pointer
       flex 0 0 150px
-      max-width 48%
+      max-width 42%
+      &:disabled
+        cursor default
     img
       display block
       width 100%

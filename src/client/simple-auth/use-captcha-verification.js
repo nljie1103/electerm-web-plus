@@ -8,7 +8,20 @@ export default function useCaptchaVerification (challenge, answers, onFailure) {
   callbacks.current = onFailure
   const id = challenge?.id
   useEffect(() => {
-    const instance = { id, verified: [], pending: null, failed: false, receipt: null, expires: 0, disposed: false }
+    const verified = Array.isArray(challenge?.verifiedParts) ? challenge.verifiedParts : []
+    const ttl = Math.min(120000, Math.max(0, challenge?.expiresInMs ?? 120000))
+    const receipt = typeof challenge?.receipt === 'string' && /^[a-f0-9]{64}$/.test(challenge.receipt) && verified.length === captchaParts(challenge).length ? challenge.receipt : null
+    const instance = { id, verified, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
+    if (id) {
+      instance.timer = setTimeout(() => {
+        if (instance.disposed) return
+        instance.failed = true
+        instance.receipt = null
+        instance.verified = []
+        instance.pending = null
+        setProgress({ ...instance })
+      }, ttl)
+    }
     active.current = instance
     setProgress({ ...instance })
     return () => {
@@ -19,7 +32,7 @@ export default function useCaptchaVerification (challenge, answers, onFailure) {
   useEffect(() => {
     const instance = active.current
     if (!id || !instance || instance.id !== id || instance.disposed || instance.failed || instance.pending || instance.receipt) return
-    const part = captchaParts(challenge).find(part => !instance.verified.includes(answerKey(part)) && partComplete(part, answers))
+    const part = captchaParts(challenge).find(part => !instance.verified.includes(answerKey(part)) && (part.type === 'image' ? typeof answers.image === 'string' && answers.image.length > 0 : partComplete(part, answers)))
     if (!part) return
     const key = answerKey(part)
     instance.pending = key

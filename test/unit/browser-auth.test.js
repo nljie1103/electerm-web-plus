@@ -25,6 +25,7 @@ async function fixture (t, options, overrides) {
   app.use(express.json())
   app.post('/app/login', auth.login)
   app.post('/app/login-captcha', auth.captcha)
+  app.post('/app/login-captcha/verify', auth.verifyCaptchaPart)
   app.post('/app/logout', auth.logout)
   app.get('/app/private', auth.requireSession, (req, res) => res.json(req.auth))
   app.post('/app/management', auth.requireManagementSession, (req, res) => res.sendStatus(204))
@@ -380,4 +381,61 @@ test('management authorization is origin-bound, reusable within a valid session 
 test('anonymous mode cannot authorize sensitive management', async t => {
   const f = await fixture(t, undefined, { ENABLE_AUTH: '' })
   assert.equal((await f.post('/management', {})).status, 403)
+})
+
+test('public browser CAPTCHA reuses active challenge, fails on wrong length, and cannot be bypassed with JavaScript disabled', async t => {
+  let renders = 0
+  const f = await fixture(t, {
+    mfaOptions: {
+      characterFactory: async () => {
+        renders++
+        return { answer: 'ABCD2', publicData: { type: 'image', image: 'fixture' } }
+      }
+    }
+  }, { CAPTCHA_TYPE: 'image' })
+  const response = await f.post('/login-captcha', {})
+  const cookie = response.headers.get('set-cookie').split(';')[0]
+  assert.match(cookie, /^electerm_captcha_browser=[a-f0-9]{64}$/)
+  assert.ok(response.headers.get('set-cookie').includes('HttpOnly'))
+  const c = await response.json()
+  const headers = { cookie }
+  for (let i = 0; i < 12; i++) {
+    const reused = await (await f.post('/login-captcha', {}, headers)).json()
+    assert.equal(reused.id, c.id)
+    assert.equal(reused.image, c.image)
+  }
+  assert.equal(renders, 1)
+  assert.equal((await f.post('/login', { password: '1', captchaId: c.id, captchaReceipt: c.id, captchaVerified: true }, headers)).status, 401)
+  assert.equal((await f.post('/login', { password: '1' }, headers)).status, 401)
+  assert.equal((await f.post('/login-captcha/verify', { captchaId: c.id, part: 'image', proof: 'ABCD' }, headers)).status, 401)
+  const next = await (await f.post('/login-captcha', {}, headers)).json()
+  assert.notEqual(next.id, c.id)
+  assert.equal((await f.post('/login-captcha/verify', { captchaId: next.id, part: 'image', proof: 'ABCD22' }, headers)).status, 401)
+  const third = await (await f.post('/login-captcha', {}, headers)).json()
+  const verified = await (await f.post('/login-captcha/verify', { captchaId: third.id, part: 'image', proof: 'ABCD2' }, headers)).json()
+  assert.match(verified.receipt, /^[a-f0-9]{64}$/)
+  const resumed = await (await f.post('/login-captcha', {}, headers)).json()
+  assert.equal(resumed.id, third.id)
+  assert.deepEqual(resumed.verifiedParts, ['image'])
+  assert.equal(resumed.receipt, verified.receipt)
+  assert.equal((await f.post('/login', { password: '1', captchaId: third.id, captchaReceipt: verified.receipt }, headers)).status, 200)
+  assert.equal((await f.post('/login', { password: '1', captchaId: third.id, captchaReceipt: verified.receipt }, headers)).status, 401)
+  assert.equal(renders, 3)
+})
+
+test('CAPTCHA generation limits apply even when cookies are discarded', async t => {
+  let renders = 0
+  const f = await fixture(t, {
+    mfaOptions: {
+      characterFactory: async () => {
+        renders++
+        return { answer: 'ABCD2', publicData: { type: 'image', image: 'fixture' } }
+      }
+    }
+  }, { CAPTCHA_TYPE: 'image' })
+  for (let i = 0; i < 8; i++) assert.equal((await f.post('/login-captcha', {})).status, 200)
+  const limited = await f.post('/login-captcha', {})
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('retry-after'), '60')
+  assert.equal(renders, 8)
 })

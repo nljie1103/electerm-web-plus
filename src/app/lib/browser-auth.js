@@ -107,7 +107,14 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
     if (whitelist.matches(req)) return res.json({ type: 'none', ipWhitelisted: true })
-    return mfa.challenge(req, res)
+    if (mfa.type === 'none') return mfa.challenge(req, res)
+    // A short-lived pre-login browser cookie is only a challenge-reuse key,
+    // never an authenticated session. Deleting it cannot evade peer/global caps.
+    const existing = (req.headers.cookie || '').split(';').map(s => s.trim())
+      .find(s => s.startsWith('electerm_captcha_browser='))?.slice('electerm_captcha_browser='.length)
+    const browserKey = /^[a-f0-9]{64}$/.test(existing || '') ? existing : randomBytes(32).toString('hex')
+    res.cookie('electerm_captcha_browser', browserKey, { ...cookieOptions(req), maxAge: 15 * minute })
+    return mfa.challenge(req, res, browserKey)
   }
 
   async function verifyCaptchaPart (req, res) {

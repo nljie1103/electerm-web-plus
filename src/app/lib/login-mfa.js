@@ -86,17 +86,36 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   securityState.verificationWindow ??= 0
   securityState.verificationFailures ??= 0
   let rendering = 0
-  async function challenge (req, res) {
+  const issuing = new Set()
+  const generationBudget = securityState.generationBudget ??= []
+  async function challenge (req, res, browserKey) {
     const now = Date.now()
     if (type === 'none') return res.json({ type })
     clean(captchas, now)
     clean(requests, now)
     const ip = req.socket.remoteAddress
+    // Refreshing the page or repeatedly requesting a challenge in the same
+    // browser must not spend another provider challenge or render another PNG.
+    if (browserKey) {
+      for (const entry of captchas.values()) {
+        if (entry.browserKey !== browserKey || !bound(entry, req, now)) continue
+        return res.json({
+          ...entry.publicData,
+          expiresInMs: entry.expires - now,
+          verifiedParts: [...(entry.verified || [])],
+          ...(entry.receipt ? { receipt: entry.receipt } : {})
+        })
+      }
+      if (issuing.has(browserKey)) return res.set('Retry-After', '1').sendStatus(429)
+    }
+    while (generationBudget.length && generationBudget[0] <= now - minute) generationBudget.shift()
     const recent = requests.get(ip)
-    if (recent?.count >= 15 || (!recent && requests.size >= maxEntries) || captchas.size + rendering >= maxEntries || rendering >= 4) {
+    if (generationBudget.length >= 60 || recent?.count >= 8 || (!recent && requests.size >= maxEntries) || captchas.size + rendering >= maxEntries || rendering >= 4) {
       return res.set('Retry-After', '60').sendStatus(429)
     }
     requests.set(ip, { count: (recent?.count || 0) + 1, expires: recent?.expires || now + minute })
+    generationBudget.push(now)
+    if (browserKey) issuing.add(browserKey)
     const id = token()
     rendering++
     try {
@@ -122,12 +141,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         answers[key] = answer
         parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
       }
-      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
-      res.json(requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts })
+      const publicData = requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts }
+      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, expires: Date.now() + 2 * minute })
+      res.json(browserKey ? { ...publicData, expiresInMs: 2 * minute, verifiedParts: [] } : publicData)
     } catch {
       res.sendStatus(503)
     } finally {
       rendering--
+      if (browserKey) issuing.delete(browserKey)
     }
   }
   async function verifyPart (entry, part, proof, req, id, now) {

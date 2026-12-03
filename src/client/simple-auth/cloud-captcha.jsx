@@ -63,8 +63,8 @@ script.onload = () => {
         bindEl: '#tac-root',
         requestCaptchaDataUrl: 'unused',
         validCaptchaUrl: 'unused',
-        btnRefreshFun: () => send('refresh'),
-        btnCloseFun: () => send('refresh')
+        btnRefreshFun: () => {},
+        btnCloseFun: () => {}
       });
       tacConfig.requestCaptchaData = () => Promise.resolve({code: 200, data: config.tianai});
       tacConfig.validCaptcha = (id, track) => {

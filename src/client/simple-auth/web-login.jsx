@@ -87,6 +87,9 @@ export default auto(function Login ({ store }) {
   const [captcha, setCaptcha] = useState(null)
   const [captchaAnswer, setCaptchaAnswer] = useState({})
   const [captchaLoading, setCaptchaLoading] = useState(false)
+  const [captchaLoadFailed, setCaptchaLoadFailed] = useState(false)
+  const [retryAt, setRetryAt] = useState(0)
+  const [retrySeconds, setRetrySeconds] = useState(0)
   const [pending, setPending] = useState(null)
   const [emailCode, setEmailCode] = useState('')
   const [totpCode, setTotpCode] = useState('')
@@ -108,6 +111,14 @@ export default auto(function Login ({ store }) {
 
   const t = loginText(lang)
   const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => setError(''))
+  const canRefresh = !captchaLoading && Date.now() >= retryAt && retrySeconds === 0 && (captchaLoadFailed || captchaProgress.failed || !captcha)
+  useEffect(() => {
+    const tick = () => setRetrySeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))
+    tick()
+    if (!retryAt) return
+    const timer = setInterval(tick, 250)
+    return () => clearInterval(timer)
+  }, [retryAt])
   const captchaReady = !!captcha && !captchaLoading && (!captchaEnabled || (!!captchaProgress.receipt && captchaProgress.expires > Date.now()))
 
   useEffect(() => {
@@ -135,10 +146,11 @@ export default auto(function Login ({ store }) {
     setError('')
   }
 
-  const refreshCaptcha = async () => {
-    if (refreshing.current) return
+  const refreshCaptcha = async (force = false) => {
+    if (refreshing.current || Date.now() < retryAt || (force !== true && !canRefresh)) return
     refreshing.current = true
     setCaptchaLoading(true)
+    setCaptchaLoadFailed(false)
     setCaptcha(null)
     setCaptchaAnswer({})
     try {
@@ -147,11 +159,18 @@ export default auto(function Login ({ store }) {
         headers: { 'Content-Type': 'application/json' },
         body: '{}'
       })
+      if (response.status === 429) {
+        setRetryAt(Date.now() + Math.max(1, Math.min(60, Number(response.headers.get('Retry-After')) || 60)) * 1000)
+        setError('captchaRateLimited')
+        setCaptchaLoadFailed(true)
+        return
+      }
       if (!response.ok) throw new Error('CAPTCHA')
       const data = await response.json()
       setCaptcha(data)
       setCaptchaAnswer({})
     } catch {
+      setCaptchaLoadFailed(true)
       setError('captchaUnavailable')
     } finally {
       refreshing.current = false
@@ -160,7 +179,7 @@ export default auto(function Login ({ store }) {
   }
 
   useEffect(() => {
-    if (store.authChecked && !store.logined && window.et.authEnabled) refreshCaptcha()
+    if (store.authChecked && !store.logined && window.et.authEnabled) refreshCaptcha(true)
   }, [store.authChecked, store.logined])
 
   const restart = () => {
@@ -170,7 +189,7 @@ export default auto(function Login ({ store }) {
     setEmailCode('')
     setTotpCode('')
     setError('')
-    refreshCaptcha()
+    refreshCaptcha(true)
   }
 
   const requestEmail = async () => {
@@ -208,7 +227,7 @@ export default auto(function Login ({ store }) {
         setCaptchaAnswer({})
       } else if (result) {
         setError(result === 'incorrectPassword' && (pending || captchaEnabled) ? 'incorrectVerification' : result)
-        if (!pending) refreshCaptcha()
+        if (!pending) { setCaptcha(null); setCaptchaLoadFailed(true) }
       }
     } finally {
       submitting.current = false
@@ -279,8 +298,10 @@ export default auto(function Login ({ store }) {
                   />
                 </Space.Compact>
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
+                {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
+                {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
                 {captchaEnabled && (
-                  <CaptchaGroup progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => { setCaptchaLoadFailed(true); setError('captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
