@@ -4,14 +4,15 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { integrateNativeSettings } from '../../build/bin/plus-native-settings.js'
-import { securityTab, withSecuritySidebarIcon, selectSecurityTab, securityAvailable } from '../../src/client/simple-auth/security-navigation.js'
+import { securityTab, withSecuritySidebarIcon, selectSecurityTab, securityAvailable, accountsTab, accountsAvailable, selectAccountsTab } from '../../src/client/simple-auth/security-navigation.js'
 
 test('security entry is placed immediately after native settings, independent of saved order', () => {
   const original = ['quickConnect', 'setting', 'widgets']
-  assert.deepEqual(withSecuritySidebarIcon(original, true), ['quickConnect', 'setting', securityTab, 'widgets'])
+  assert.deepEqual(withSecuritySidebarIcon(original, true), ['quickConnect', 'setting', securityTab, accountsTab, 'widgets'])
   assert.deepEqual(original, ['quickConnect', 'setting', 'widgets'])
-  assert.deepEqual(withSecuritySidebarIcon(['setting', securityTab, 'widgets'], false), ['setting', 'widgets'])
-  assert.deepEqual(withSecuritySidebarIcon(['widgets'], true), ['widgets', securityTab])
+  assert.deepEqual(withSecuritySidebarIcon(['setting', securityTab, accountsTab, 'widgets'], false), ['setting', 'widgets'])
+  assert.deepEqual(withSecuritySidebarIcon(['widgets'], true), ['widgets', securityTab, accountsTab])
+  assert.deepEqual(withSecuritySidebarIcon(['setting', accountsTab, securityTab, accountsTab], true), ['setting', securityTab, accountsTab])
 })
 
 test('both navigation routes share a guarded native setting tab', () => {
@@ -37,7 +38,15 @@ test('both navigation routes share a guarded native setting tab', () => {
     selectSecurityTab(store)
     assert.equal(store.showModal, 1)
     store.showModal = 0
+    assert.equal(accountsAvailable(), true)
+    selectAccountsTab(store)
+    assert.equal(store.settingTab, accountsTab)
+    assert.equal(store.settingItem.title, '用户管理')
+    selectAccountsTab(store, { toggle: true, modal: 1 })
+    assert.equal(store.showModal, 0)
     store.logined = false
+    selectAccountsTab(store)
+    assert.equal(store.showModal, 0)
     selectSecurityTab(store)
     assert.equal(store.showModal, 0)
     store.logined = true
@@ -70,4 +79,9 @@ test('upstream UI adapter integrates both entries and fails without partial writ
   assert.match(readFileSync(sidebar, 'utf8'), /withSecuritySidebarIcon\(ids\)/)
   assert.match(readFileSync(modal, 'utf8'), /items\.splice\(2, 0, \{ key: securityTab/)
   assert.match(readFileSync(modal, 'utf8'), /<TabLoginSecurity \/>/)
+  assert.match(readFileSync(modal, 'utf8'), /<TabUserManagement \/>/)
+  assert.match(readFileSync(sidebar, 'utf8'), /plus-user-management-icon/)
+  assert.match(readFileSync(modal, 'utf8'), /key: accountsTab, label: accountsLabel/)
+  assert.doesNotMatch(readFileSync('src/client/simple-auth/plus-security-settings.jsx', 'utf8'), /AccountManagement/)
+  assert.match(readFileSync('src/client/simple-auth/plus-user-management.jsx', 'utf8'), /<AccountManagement zh=/)
 })

@@ -66,10 +66,9 @@ export default function AccountManagement ({ zh }) {
   return (
     <section className='plus-security-section'>
       <div className='plus-security-heading'>
-        <h3>{t('Multi-user preparation', '多用户账户管理')}</h3>
+        <h3>{t('Accounts', '用户列表')}</h3>
         <Tag>{t('Login disabled', '多用户登录未开放')}</Tag>
       </div>
-      <Alert type='info' showIcon message={t('Prepare accounts in advance. These accounts cannot sign in yet.', '可提前创建账户。当前仍为单用户模式，新增账户暂不可登录。')} />
       <Space wrap>
         <Button type='primary' disabled={busy || !data} onClick={() => { setName(''); setPassword(''); setEditor('create') }}>{t('Create account', '创建账户')}</Button>
         <Button disabled={busy} onClick={() => run(load)}>{t('Reload', '刷新')}</Button>

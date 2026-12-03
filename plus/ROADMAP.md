@@ -353,3 +353,16 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   and per-group/global role administration, resource editor delegation and
   cross-boundary acceptance. No new account can enter the existing upstream
   workspace. SSH/SFTP ACLs are not a replacement for remote OS permissions.
+
+## v6.0.6-plus.56 — Independent user management navigation
+
+- Add a native TeamOutlined sidebar entry and a matching settings tab,
+  guarded by the existing authenticated settings availability. Both open
+  the same independent user management panel; keyboard activation, active
+  state and mobile content navigation use the existing native adapter.
+- Move the existing account and shared-resource management components out
+  of Login security. Preserve all endpoints and stored data. The multi-user
+  runtime switch is explicitly disabled until isolation is implemented.
+- Apply the navigation patch on fresh upstream UI copies using exact
+  anchors. Focused regression 120/120 and production Vite build passed.
+  Interactive browser acceptance remains pending.
