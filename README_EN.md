@@ -23,7 +23,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 |:---|:---|
 | 🖥️ **Remote access** | Inherits upstream SSH, SFTP, FTP, Telnet, serial, RDP, VNC and SPICE capabilities |
 | 🗂️ **Connection management** | Bookmarks, sessions, commands, file management and themes |
-| 🛡️ **Login protection** | Eight optional CAPTCHA providers, including self-hosted and commercial options, with combined verification |
+| 🛡️ **Login protection** | Eight optional CAPTCHA providers, including self-hosted and commercial options, with combined verification and a trusted IP whitelist |
 | 🔐 **Two-factor authentication** | Email codes, TOTP authenticators, QR enrollment and single-use recovery codes |
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
@@ -87,6 +87,7 @@ Open **http://127.0.0.1:5577** and sign in with the generated `SERVER_PASS` in y
 | Guide | Contents |
 |:---|:---|
 | 📖 [Commercial CAPTCHA setup](plus/captcha/COMMERCIAL.md) | Five providers, registration, credentials and setup (Chinese) |
+| 🌐 [Login IP whitelist](plus/security/IP-WHITELIST.md) | Trusted IP source and password-only exceptions (Chinese) |
 | 🔑 [Login verification](plus/captcha/README.md) | CAPTCHA, combinations, email/TOTP, verification and recovery (Chinese) |
 | 🧩 [Tianai deployment](plus/tianai/README.md) | Official Java service and browser SDK (Chinese) |
 | ⚙️ [Environment example](.sample.env) | Bootstrap parameters and configuration fields |

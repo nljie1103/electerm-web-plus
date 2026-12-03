@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import { createLoginMfa } from './login-mfa.js'
+import { createIpSource, createIpWhitelist } from '../../../plus/security/ip-whitelist.js'
 
 const minute = 60_000
 const cookieName = 'electerm_session'
@@ -31,6 +32,8 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     console.warn('PUBLIC_ORIGIN is unset. Checking browser origins against the request Host.')
   }
 
+  const ipSource = createIpSource(env)
+  let whitelist = createIpWhitelist(env, ipSource)
   const securityState = {}
   let mfa = createLoginMfa({ ...env }, { ...mfaOptions, securityState })
   const password = enabled ? digest(env.SERVER_PASS) : null
@@ -79,7 +82,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const id = sessionId(req)
     const session = sessions.get(id)
     if (!session) return
-    if (Date.now() >= deadline(session)) return revoke(id)
+    if (Date.now() >= deadline(session) || (session.bypassIp && ipSource.resolve(req) !== session.bypassIp)) return revoke(id)
     session.lastUsed = Date.now()
     return session
   }
@@ -103,6 +106,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
   function captcha (req, res) {
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
+    if (whitelist.matches(req)) return res.json({ type: 'none', ipWhitelisted: true })
     return mfa.challenge(req, res)
   }
 
@@ -111,10 +115,12 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     if (!validOrigin(req)) return res.sendStatus(403)
     if (!enabled) return res.json({ ok: true })
     const current = mfa
+    const currentWhitelist = whitelist
+    const bypassIp = currentWhitelist.matches(req)
     // Bound memory even when requests come from many distinct addresses.
     // Behind a proxy the bucket covers that proxy; forwarded IPs are untrusted.
     const now = Date.now()
-    const ip = req.socket.remoteAddress
+    const ip = ipSource.resolve(req) || req.socket.remoteAddress
     for (const [key, attempt] of failures) {
       if (attempt.until <= now) failures.delete(key)
     }
@@ -128,8 +134,8 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const supplied = req.body?.password
     const valid = completing
       ? (current.email || current.totp) && current.verify(req, now)
-      : await current.verifyCaptcha(req, now) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
-    if (current !== mfa) return res.sendStatus(409)
+      : (bypassIp || await current.verifyCaptcha(req, now)) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+    if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
     if (!valid) {
       const count = (failures.get(ip)?.count || 0) + 1
       const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
@@ -141,13 +147,13 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       console.warn('Login failed from', ip)
       return res.sendStatus(401)
     }
-    if (!completing && (current.email || current.totp)) return current.start(req, res, now)
-    if (!audit('login-success')) return res.sendStatus(503)
+    if (!completing && !bypassIp && (current.email || current.totp)) return current.start(req, res, now)
+    if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.sendStatus(503)
     failures.delete(ip)
 
     revoke(sessionId(req))
     const id = randomBytes(32).toString('hex')
-    const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, sockets: new Set() }
+    const session = { ...(!completing && bypassIp ? { bypassIp } : {}), origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, sockets: new Set() }
     sessions.set(id, session)
     scheduleExpiry(id, session)
     res.cookie(cookieName, id, cookieOptions(req)).json({ ok: true })
@@ -184,12 +190,14 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
   // Construct the replacement before committing durable configuration.
   // No await between the SQLite commit and activating this prepared policy.
   function prepareMfa (effective) {
+    const nextWhitelist = createIpWhitelist(effective, ipSource)
     const next = createLoginMfa({ ...effective }, { ...mfaOptions, securityState })
     return req => {
       mfa = next
+      whitelist = nextWhitelist
       const keep = sessionId(req)
       for (const id of sessions.keys()) {
-        if (id !== keep) revoke(id)
+        if (id !== keep || (sessions.get(id)?.bypassIp && !whitelist.matches(req))) revoke(id)
       }
     }
   }
@@ -208,5 +216,9 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
-  return { login, captcha, logout, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  function ipWhitelistStatus (req) {
+    return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
+  }
+
+  return { login, captcha, logout, ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

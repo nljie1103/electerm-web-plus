@@ -1,3 +1,4 @@
+import { createIpWhitelist } from './ip-whitelist.js'
 import { openSecurityStore } from './store.js'
 import { createLoginMfa } from '../../src/app/lib/login-mfa.js'
 
@@ -10,6 +11,7 @@ export function loadSecuritySettings (env) {
   try {
     const { revision, value } = store.read()
     const effective = { ...env, ...value }
+    createIpWhitelist(effective)
     createLoginMfa(effective)
     Object.assign(env, value)
     return revision

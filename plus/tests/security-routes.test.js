@@ -38,10 +38,11 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const data = await response.json()
-    const { credentialStatus, ...original } = data
+    const { credentialStatus, ipWhitelist, ...original } = data
     assert.deepEqual(credentialStatus.SMTP_PASS, { configured: true, source: 'saved' })
     assert.deepEqual(credentialStatus.TENCENT_SECRET_ID, { configured: true, source: 'saved' })
-    assert.deepEqual(original, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, policy: { CAPTCHA_TYPE: 'none', TIANAI_TYPE: 'SLIDER', TIANAI_MODE: 'random', ENABLE_EMAIL_2FA: '0', ENABLE_TOTP: '0', MFA_MODE: 'all' }, hasPrevious: true, recoveryCount: 0, runningRevision: 0, restartRequired: true })
+    assert.deepEqual(ipWhitelist, { source: 'disabled', currentIp: null, matched: false })
+    assert.deepEqual(original, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, policy: { ENABLE_IP_WHITELIST: '0', IP_WHITELIST: '', CAPTCHA_TYPE: 'none', TIANAI_TYPE: 'SLIDER', TIANAI_MODE: 'random', ENABLE_EMAIL_2FA: '0', ENABLE_TOTP: '0', MFA_MODE: 'all' }, hasPrevious: true, recoveryCount: 0, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
     const put = (revision, patch, origin = base, totpProof) => fetch(path, {
       method: 'PUT',

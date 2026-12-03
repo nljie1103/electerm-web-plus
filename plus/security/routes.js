@@ -4,6 +4,7 @@ import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest, smtpFailure } from './smtp.js'
 import { openSecurityStore } from './store.js'
 import { createEmailEnrollment, mailFields, needsEmailEnrollment } from './email-enrollment.js'
+import { createIpWhitelist } from './ip-whitelist.js'
 import { credentialStatus, savedCommercialCredentials } from './credential-status.js'
 
 // Validate and prepare the full policy before committing; the production
@@ -91,6 +92,8 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const saved = store.publicSettings(snapshot)
       const effective = { ...bootstrapEnv, ...saved.settings }
       const policy = {
+        ENABLE_IP_WHITELIST: ['1', 'true'].includes(effective.ENABLE_IP_WHITELIST) ? '1' : '0',
+        IP_WHITELIST: effective.IP_WHITELIST || '',
         CAPTCHA_TYPE: effective.CAPTCHA_TYPE || 'none',
         TIANAI_TYPE: effective.TIANAI_TYPE || 'SLIDER',
         TIANAI_MODE: effective.TIANAI_MODE ?? 'random',
@@ -98,7 +101,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         ENABLE_TOTP: ['1', 'true'].includes(effective.ENABLE_TOTP) ? '1' : '0',
         MFA_MODE: effective.MFA_MODE ?? 'all'
       }
-      res.json({ ...saved, policy, credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, policy, ipWhitelist: auth.ipWhitelistStatus(req), credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -159,6 +162,10 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
             if (parseCaptchaTypes(effective.CAPTCHA_TYPE).includes('tianai') && !effective.TIANAI_TOKEN) {
               configError = 'tianai-not-configured'
               throw new Error('Tianai service configuration missing')
+            }
+            try { createIpWhitelist(effective) } catch (err) {
+              configError = 'invalid-ip-whitelist'
+              throw err
             }
             const nextMfa = createLoginMfa(effective)
             if (needsEmailEnrollment(before, effective)) {

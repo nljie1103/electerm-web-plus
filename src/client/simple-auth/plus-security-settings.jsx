@@ -83,6 +83,9 @@ export default function SecuritySettings () {
     setPatch(previous => ({ ...previous, [key]: value }))
   }
   const policy = { ...data?.policy, ...patch }
+  const whitelistEnabled = policy.ENABLE_IP_WHITELIST === '1'
+  const whitelistEntries = (policy.IP_WHITELIST || '').split(',').filter(Boolean)
+  const ipSourceReady = data?.ipWhitelist?.source !== 'disabled' && !!data?.ipWhitelist
   const selectedProviders = (policy.CAPTCHA_TYPE || 'none').split(',').filter(p => p !== 'none')
   const selectedTianai = (policy.TIANAI_TYPE ?? 'SLIDER').split(',').filter(Boolean)
   const invalidTianai = !selectedTianai.length
@@ -93,7 +96,7 @@ export default function SecuritySettings () {
   const emailReady = !!emailEnrollment && /^[0-9]{6}$/.test(emailProof)
   const needsTotpProof = requiresTotpConfirmation(data?.policy, patch)
   const dirty = Object.keys(patch).length > 0
-  const canSave = !!data && dirty && !busy && (!selectedProviders.includes('tianai') || !invalidTianai) &&
+  const canSave = !!data && dirty && !busy && (!whitelistEnabled || (ipSourceReady && whitelistEntries.length > 0)) && (!selectedProviders.includes('tianai') || !invalidTianai) &&
     (!mfaEnabled || policy.ENABLE_EMAIL_2FA === '1' || policy.ENABLE_TOTP === '1') && (!needsEmailProof || emailReady) &&
     (!needsTotpProof || (validTotpProof(totpProof) && (!Object.hasOwn(patch, 'TOTP_SECRET') || !!enrollmentUri)))
   const resetField = key => {
@@ -226,11 +229,13 @@ export default function SecuritySettings () {
       const detail = response.status === 400 ? await response.json().catch(() => null) : null
       setMessage({
         type: 'error',
-        text: detail?.error === 'tianai-not-configured'
-          ? t('Tianai Java service is not configured on this host.', '天爱 Java 服务未配置，请先部署服务并设置共享密钥。')
-          : detail?.error === 'email-proof-required'
-            ? t('Email verification is required or invalid. Check the code or resend. Restore cannot activate unverified email.', '邮箱验证码错误、过期或配置已改变，请重新发码验证。恢复旧版不能直接启用未经验证的邮箱。')
-            : messages[response.status] || t('Save failed.', '保存失败。')
+        text: detail?.error === 'invalid-ip-whitelist'
+          ? t('Invalid IP whitelist or missing trusted IP source. Check the addresses and server configuration.', 'IP 白名单地址或网段不合法，或服务器未配置可信 IP 来源，请检查后重试。')
+          : detail?.error === 'tianai-not-configured'
+            ? t('Tianai Java service is not configured on this host.', '天爱 Java 服务未配置，请先部署服务并设置共享密钥。')
+            : detail?.error === 'email-proof-required'
+              ? t('Email verification is required or invalid. Check the code or resend. Restore cannot activate unverified email.', '邮箱验证码错误、过期或配置已改变，请重新发码验证。恢复旧版不能直接启用未经验证的邮箱。')
+              : messages[response.status] || t('Save failed.', '保存失败。')
       })
       return
     }
@@ -335,6 +340,24 @@ export default function SecuritySettings () {
           {busy && !data && <div role='status'>{t('Loading security settings…', '正在加载安全设置…')}</div>}
           {data && (
             <>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'>
+                  <h3>{t('Login IP whitelist', '登录 IP 白名单')}</h3>
+                  <Switch aria-label={t('Enable IP whitelist', '启用 IP 白名单')} checked={whitelistEnabled} disabled={busy || (!ipSourceReady && !whitelistEnabled)} onChange={v => update('ENABLE_IP_WHITELIST', v ? '1' : '0')} />
+                </div>
+                <p className='plus-security-muted'>{t('Matching IP addresses require only the login password. All other addresses follow the normal verification policy.', '白名单 IP 仅需输入登录密码，无须人机验证码、邮箱验证码或身份验证器验证码；其他 IP 仍按原策略验证。')}</p>
+                <Space wrap>
+                  <Tag>{t('Current verified IP', '当前可信 IP')}: {data.ipWhitelist?.currentIp || t('Unavailable', '无法确认')}</Tag>
+                  {data.ipWhitelist?.matched && <Tag color='green'>{t('Matched', '已命中白名单')}</Tag>}
+                  <Button size='small' disabled={busy || !data.ipWhitelist?.currentIp || whitelistEntries.includes(data.ipWhitelist.currentIp)} onClick={() => update('IP_WHITELIST', [...whitelistEntries, data.ipWhitelist.currentIp].join(','))}>{t('Add current IP', '添加当前 IP')}</Button>
+                </Space>
+                {!ipSourceReady && <Alert type='warning' showIcon message={t('Trusted IP source is not configured', '服务器尚未配置可信 IP 来源')} description={t('The whitelist can be saved but cannot be enabled until direct access or a trusted reverse proxy is configured on the host.', '可以先保存名单，但启用前必须在主机配置直连或可信反向代理。不能直接信任端口穿透传入的 IP 请求头。')} />}
+                <div className='plus-security-field'>
+                  <label htmlFor='plus-ip-whitelist'>{t('Allowed IP addresses or networks', '白名单 IP 地址或网段')}</label>
+                  <Input.TextArea id='plus-ip-whitelist' aria-label={t('Allowed IP addresses or networks', '白名单 IP 地址或网段')} autoSize={{ minRows: 3, maxRows: 8 }} maxLength={4096} disabled={busy} value={policy.IP_WHITELIST || ''} onChange={e => update('IP_WHITELIST', e.target.value.replace(/[\r\n]+/g, ','))} placeholder={t('203.0.113.10, 2001:db8::10, 198.51.100.0/24', '例如：203.0.113.10, 2001:db8::10, 198.51.100.0/24')} />
+                  <div className='plus-security-muted'>{t('Separate IPv4, IPv6 and CIDR entries with commas. Prefer individual addresses. Whole-internet ranges are not allowed.', '支持 IPv4、IPv6 和 CIDR；多个地址用逗号分隔。建议仅添加固定单个 IP，不支持全网范围。')}</div>
+                </div>
+              </section>
               <section className='plus-security-section'>
                 <div className='plus-security-heading'><h3>{t('Human verification', '人机验证码')}</h3><Tag>{selectedProviders.length ? t(selectedProviders.length + ' selected', '已选择 ' + selectedProviders.length + ' 种') : t('Off', '未启用')}</Tag></div>
                 <p className='plus-security-muted'>{t('All selected providers must pass. No selection disables CAPTCHA.', '支持多选，所选平台必须全部通过；不选择则关闭验证码。')}</p>
