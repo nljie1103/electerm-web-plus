@@ -141,5 +141,6 @@ export async function index (req, res) {
     ]
   }
   data._global = copy(data)
+  res.set('Cache-Control', 'no-store')
   res.render('index', data)
 }

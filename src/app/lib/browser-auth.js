@@ -31,7 +31,8 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     console.warn('PUBLIC_ORIGIN is unset. Checking browser origins against the request Host.')
   }
 
-  const mfa = createLoginMfa(env, mfaOptions)
+  const securityState = {}
+  let mfa = createLoginMfa({ ...env }, { ...mfaOptions, securityState })
   const password = enabled ? digest(env.SERVER_PASS) : null
   function cookieOptions (req) {
     return { httpOnly: true, sameSite: 'strict', secure: req.headers.origin.startsWith('https://'), path: basePath || '/' }
@@ -105,10 +106,15 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return mfa.challenge(req, res)
   }
 
-  async function login (req, res) {
+  async function login (req, res, management = false) {
+    management = management === true
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
-    if (!enabled) return res.json({ ok: true })
+    if (!enabled) return management ? res.sendStatus(403) : res.json({ ok: true })
+    const current = mfa
+    const managementId = management ? sessionId(req) : undefined
+    if (management && (!lookup(req) || !matchesSessionOrigin(req))) return res.sendStatus(401)
+    req.managementSession = managementId
     // Bound memory even when requests come from many distinct addresses.
     // Behind a proxy the bucket covers that proxy; forwarded IPs are untrusted.
     const now = Date.now()
@@ -121,12 +127,13 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       const seconds = Math.ceil(((attempt?.retry || now + minute) - now) / 1000)
       return res.set('Retry-After', String(seconds)).sendStatus(429)
     }
-    if (req.body?.mfaAction !== undefined) return mfa.sendAlternativeEmail(req, res, now)
+    if (req.body?.mfaAction !== undefined) return current.sendAlternativeEmail(req, res, now)
     const completing = req.body?.challengeId !== undefined
     const supplied = req.body?.password
     const valid = completing
-      ? (mfa.email || mfa.totp) && mfa.verify(req, now)
-      : await mfa.verifyCaptcha(req, now) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+      ? (current.email || current.totp) && current.verify(req, now)
+      : await current.verifyCaptcha(req, now) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+    if (current !== mfa) return res.sendStatus(409)
     if (!valid) {
       const count = (failures.get(ip)?.count || 0) + 1
       const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
@@ -138,10 +145,16 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       console.warn('Login failed from', ip)
       return res.sendStatus(401)
     }
-    if (!completing && (mfa.email || mfa.totp)) return mfa.start(req, res, now)
+    if (!completing && (current.email || current.totp)) return current.start(req, res, now)
     if (!audit('login-success')) return res.sendStatus(503)
     failures.delete(ip)
 
+    if (management) {
+      const session = lookup(req)
+      if (!session || current !== mfa || sessionId(req) !== managementId) return res.sendStatus(401)
+      session.managementUntil = Date.now() + 2 * minute
+      return res.json({ ok: true })
+    }
     revoke(sessionId(req))
     const id = randomBytes(32).toString('hex')
     const session = { origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, managementUntil: Date.now() + 2 * minute, sockets: new Set() }
@@ -178,16 +191,38 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return requireSession(req, res, next)
   }
 
-  // A fresh full login (including configured MFA) authorizes one sensitive
-  // operation. Ordinary session activity never extends this deadline.
-  function requireFreshManagementSession (req, res, next) {
+  // Reauthentication does not replace the session or disconnect terminals.
+  function managementLogin (req, res) {
+    return requireManagementSession(req, res, () => login(req, res, true))
+  }
+  function requireRecentManagementSession (req, res, next) {
     return requireManagementSession(req, res, () => {
       if (!validOrigin(req) || !matchesSessionOrigin(req)) return res.sendStatus(403)
       const session = lookup(req)
       if (!session || session.managementUntil <= Date.now()) return res.sendStatus(403)
-      session.managementUntil = 0
+      req.consumeManagement = () => { session.managementUntil = 0 }
       next()
     })
+  }
+  function requireFreshManagementSession (req, res, next) {
+    return requireRecentManagementSession(req, res, () => {
+      req.consumeManagement()
+      next()
+    })
+  }
+  // Construct the replacement before committing durable configuration.
+  // No await between the SQLite commit and activating this prepared policy.
+  function prepareMfa (effective) {
+    const next = createLoginMfa({ ...effective }, { ...mfaOptions, securityState })
+    return req => {
+      mfa = next
+      const keep = sessionId(req)
+      for (const id of sessions.keys()) {
+        if (id !== keep) revoke(id)
+      }
+      const session = sessions.get(keep)
+      if (session) session.managementUntil = 0
+    }
   }
 
   function verifyClient ({ req }, done) {
@@ -204,5 +239,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
-  return { login, captcha, logout, requireSession, requireManagementSession, requireFreshManagementSession, verifyClient, trackSocket }
+  return { login, captcha, logout, requireSession, requireManagementSession, requireFreshManagementSession, requireRecentManagementSession, managementLogin, prepareMfa, verifyClient, trackSocket }
 }

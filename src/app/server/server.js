@@ -1,7 +1,7 @@
 import express from 'express'
 import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
-import { openSecurityStore } from '../../../plus/security/store.js'
+import { openSecurityStore, managedSecurityFields } from '../../../plus/security/store.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
@@ -29,9 +29,8 @@ export async function createApp () {
   }
 
   const bootstrapEnv = { ...process.env }
-  const runningRevision = loadSecuritySettings(process.env)
+  let runningRevision = loadSecuritySettings(process.env)
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
-  const recoverySecret = process.env.TOTP_SECRET
   const auth = createBrowserAuth(process.env, basePath, {
     recordAudit: recoveryDirectory
       ? event => {
@@ -41,7 +40,7 @@ export async function createApp () {
       : undefined,
     mfaOptions: recoveryDirectory
       ? {
-          consumeRecoveryCode: code => {
+          consumeRecoveryCode: (code, recoverySecret) => {
             let store
             try {
               store = openSecurityStore(recoveryDirectory)
@@ -61,7 +60,7 @@ export async function createApp () {
   const parseJson = express.json()
   const parseCaptchaJson = express.json({ limit: '384kb' })
   app.use((req, res, next) => {
-    const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
+    const isCaptchaSubmission = req.method === 'POST' && ['/api/login', '/api/plus/security-settings/reauth', '/api/plus/security-settings/captcha-test/verify'].includes(req.path)
     return (isCaptchaSubmission ? parseCaptchaJson : parseJson)(req, res, next)
   })
 
@@ -84,7 +83,17 @@ export async function createApp () {
   )
   app.set('x-powered-by', false)
 
-  mountSecuritySettings(app, auth, process.env, runningRevision, bootstrapEnv)
+  mountSecuritySettings(app, auth, process.env, runningRevision, bootstrapEnv, {
+    activatePolicy: (effective, revision, activate, req) => {
+      // Replace all managed fields with the validated effective snapshot.
+      for (const key of managedSecurityFields) {
+        if (!Object.hasOwn(effective, key)) delete process.env[key]
+        else process.env[key] = effective[key]
+      }
+      runningRevision = revision
+      activate(req)
+    }
+  })
   httpRoutes(app, auth)
   wsRoutes(app, auth)
   // Widget stylesheets are applied in the renderer, so a widget's css has to

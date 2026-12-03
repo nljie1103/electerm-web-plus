@@ -8,7 +8,7 @@ import { parseCaptchaTypes } from '../captcha/types.js'
 const recoveryDigest = (secret, code) => createHash('sha256').update(JSON.stringify(['electerm-plus/recovery/v1', secret, code])).digest('hex')
 const validRecoveryCode = code => typeof code === 'string' && code.length === 32 && !/[^a-f0-9]/.test(code)
 
-const auditEvents = new Set(['settings-save', 'settings-restore', 'recovery-generate', 'recovery-use', 'login-success', 'login-failure', 'logout', 'smtp-test-start', 'smtp-test-success', 'smtp-test-failure', 'provider-secret-reveal'])
+const auditEvents = new Set(['settings-save', 'settings-restore', 'recovery-generate', 'recovery-use', 'login-success', 'login-failure', 'logout', 'smtp-test-start', 'smtp-test-success', 'smtp-test-failure', 'provider-secret-reveal', 'email-enrollment-send', 'email-enrollment-verified'])
 const maxAuditEntries = 10000
 const aad = Buffer.from('electerm-web-plus/security-settings/v1')
 const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_API_KEY'])
@@ -18,6 +18,8 @@ const fields = new Set([
   'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
   'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_TYPE', 'TIANAI_MODE', 'MFA_MODE', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME', 'HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_PROJECT_ID', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_API_KEY', 'RECAPTCHA_HOSTNAME', 'RECAPTCHA_MIN_SCORE'
 ])
+export const managedSecurityFields = Object.freeze([...fields])
+
 function validate (value, legacy = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid settings')
   for (const [key, v] of Object.entries(value)) {

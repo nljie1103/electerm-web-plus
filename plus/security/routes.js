@@ -3,12 +3,37 @@ import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest } from './smtp.js'
 import { openSecurityStore } from './store.js'
+import { createEmailEnrollment, mailFields, needsEmailEnrollment } from './email-enrollment.js'
 import { credentialStatus, savedCommercialCredentials } from './credential-status.js'
 
-// Settings are staged for restart; never mutate the running authentication policy.
-export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest, createCaptchaTest = createLoginMfa } = {}) {
+// Validate and prepare the full policy before committing; the production
+// activation callback applies it synchronously after a successful transaction.
+export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest, createCaptchaTest = createLoginMfa, activatePolicy, sendEnrollment } = {}) {
   if (!env.PLUS_SECURITY_DIR || env.PLUS_SECURITY_RECOVERY === '1' || runningRevision === null) return
   const directory = env.PLUS_SECURITY_DIR
+  const enrollment = createEmailEnrollment({ send: sendEnrollment })
+  app.post('/api/plus/security-settings/reauth', auth.managementLogin)
+  app.post('/api/plus/security-settings/email-enrollment', auth.requireRecentManagementSession, async (req, res) => {
+    if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || Object.keys(body).length !== 2 || !Number.isSafeInteger(body.revision) ||
+      !body.patch || typeof body.patch !== 'object' || Array.isArray(body.patch) ||
+      Object.entries(body.patch).some(([key, value]) => !mailFields.includes(key) || typeof value !== 'string' || value.length > 4096 || [0, 10, 13].some(code => value.includes(String.fromCharCode(code))))) return res.sendStatus(400)
+    let store
+    let effective
+    try {
+      store = openSecurityStore(directory)
+      const saved = store.read()
+      if (saved.revision !== body.revision) return res.sendStatus(409)
+      effective = { ...bootstrapEnv, ...saved.value, ...body.patch }
+      store.recordAudit('email-enrollment-send', saved.revision)
+    } catch { return res.sendStatus(503) } finally { store?.close() }
+    try {
+      const result = await enrollment.start(req, body.revision, effective)
+      if (result.status !== 200) return res.set('Retry-After', '60').sendStatus(result.status)
+      res.json({ id: result.id, expiresIn: result.expiresIn })
+    } catch { res.sendStatus(503) }
+  })
   let lastMailTest = 0
   let testingMail = false
   let captchaTest = null
@@ -117,8 +142,12 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      Object.keys(body).some(key => !(restore ? ['revision'] : ['revision', 'patch', 'totpProof']).includes(key)) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
+      Object.keys(body).some(key => !(restore ? ['revision'] : ['revision', 'patch', 'totpProof', 'emailEnrollmentId', 'emailProof']).includes(key)) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
     let store
+    let prepared
+    let effectivePolicy
+    let emailVerified = false
+    let proofRequired = false
     try {
       store = openSecurityStore(directory, {
         validateEffective: (value, previous) => {
@@ -126,6 +155,15 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
             const effective = { ...bootstrapEnv, ...value }
             const before = { ...bootstrapEnv, ...previous }
             const nextMfa = createLoginMfa(effective)
+            if (needsEmailEnrollment(before, effective)) {
+              proofRequired = true
+              if (restore || !enrollment.verify(req, body.revision, effective, body.emailEnrollmentId, body.emailProof)) throw new Error('Email proof required')
+              emailVerified = true
+            }
+            if (activatePolicy) {
+              effectivePolicy = effective
+              prepared = auth.prepareMfa(effective)
+            }
             const wasEnabled = ['1', 'true'].includes(before.ENABLE_TOTP)
             if (!restore && nextMfa.totp && (!wasEnabled || effective.TOTP_SECRET !== before.TOTP_SECRET)) {
               const code = body.totpProof
@@ -136,8 +174,19 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         }
       })
       const revision = restore ? store.restore(body.revision) : store.save(body.revision, body.patch)
+      if (activatePolicy) {
+        activatePolicy(effectivePolicy, revision, prepared, req)
+        runningRevision = revision
+        captchaTest = null
+      }
+      enrollment.clear()
+      if (emailVerified) {
+        try { store.recordAudit('email-enrollment-verified', revision) } catch { /* Settings already committed. */ }
+      }
+      req.consumeManagement?.()
       res.json({ revision, runningRevision, restartRequired: revision !== runningRevision })
     } catch (err) {
+      if (err instanceof TypeError && proofRequired && !emailVerified) return res.status(400).json({ error: 'email-proof-required' })
       res.sendStatus(err instanceof TypeError ? 400 : ['PLUS_REVISION_CONFLICT', 'PLUS_NO_PREVIOUS'].includes(err.code) ? 409 : 503)
     } finally {
       store?.close()
@@ -198,6 +247,6 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
-  app.put('/api/plus/security-settings', auth.requireFreshManagementSession, (req, res) => write(req, res))
-  app.post('/api/plus/security-settings/restore', auth.requireFreshManagementSession, (req, res) => write(req, res, true))
+  app.put('/api/plus/security-settings', activatePolicy ? auth.requireRecentManagementSession : auth.requireFreshManagementSession, (req, res) => write(req, res))
+  app.post('/api/plus/security-settings/restore', activatePolicy ? auth.requireRecentManagementSession : auth.requireFreshManagementSession, (req, res) => write(req, res, true))
 }

@@ -99,7 +99,7 @@ export default auto(function Login ({ store }) {
     (pending?.recovery && totpCode.length === 32 && !/[^a-f0-9]/.test(totpCode))
   const mfaReady = (!showEmail || (emailReady && validEmail)) && (!showTotp || validTotp)
 
-  const captchaEnabled = window.et.captchaType && window.et.captchaType !== 'none'
+  const captchaEnabled = captcha ? captcha.type !== 'none' : window.et.captchaType && window.et.captchaType !== 'none'
   const [lang, setLang] = useState(loginLang)
   const [mode, setMode] = useState(readLoginTheme)
   const submitting = useRef(false)
@@ -133,7 +133,7 @@ export default auto(function Login ({ store }) {
   }
 
   const refreshCaptcha = async () => {
-    if (!captchaEnabled || refreshing.current) return
+    if (refreshing.current) return
     refreshing.current = true
     setCaptchaLoading(true)
     setCaptcha(null)
@@ -157,7 +157,7 @@ export default auto(function Login ({ store }) {
   }
 
   useEffect(() => {
-    if (store.authChecked && !store.logined && window.et.authEnabled && captchaEnabled) refreshCaptcha()
+    if (store.authChecked && !store.logined && window.et.authEnabled) refreshCaptcha()
   }, [store.authChecked, store.logined])
 
   const restart = () => {
@@ -188,7 +188,7 @@ export default auto(function Login ({ store }) {
     } else if (submitting.current) {
       return
     }
-    if (!pending && captchaEnabled && (!captcha || !captchaComplete(captcha, captchaAnswer) || captchaLoading)) {
+    if (!pending && (!captcha || captchaLoading || (captchaEnabled && !captchaComplete(captcha, captchaAnswer)))) {
       return setError('captchaRequired')
     }
     submitting.current = true
@@ -271,7 +271,7 @@ export default auto(function Login ({ store }) {
                   <Button
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || (captchaEnabled && (!captcha || captchaLoading || !captchaComplete(captcha, captchaAnswer)))}
+                    disabled={logining || fetchingUser || (!captcha || captchaLoading || (captchaEnabled && !captchaComplete(captcha, captchaAnswer)))}
                     onClick={handleSubmit}
                   />
                 </Space.Compact>

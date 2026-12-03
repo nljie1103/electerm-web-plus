@@ -38,7 +38,7 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { characterFactory = generateCharacterCaptcha, altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
+export function createLoginMfa (env, { characterFactory = generateCharacterCaptcha, altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode, securityState = {} } = {}) {
   const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
   const tianaiTypes = parseTianaiTypes(env.TIANAI_TYPE || 'SLIDER')
   const tianaiMode = parseTianaiMode(env.TIANAI_MODE)
@@ -67,7 +67,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (!adapters.has(provider) && provider === 'tencent') adapters.set(provider, await createTencent(env))
     return adapters.get(provider)
   }
-  const usedProofs = new Map()
+  const usedProofs = securityState.usedProofs ??= new Map()
   let cloudVerifications = 0
   const authenticator = totp ? createTotp(env.TOTP_SECRET) : null
   let mail = sendEmail
@@ -80,11 +80,11 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   }
   const captchas = new Map()
   const pending = new Map()
-  const requests = new Map()
-  let lastMail = 0
-  let lastTotpStep = -1
-  let verificationWindow = 0
-  let verificationFailures = 0
+  const requests = securityState.requests ??= new Map()
+  securityState.lastMail ??= 0
+  securityState.lastTotpStep ??= -1
+  securityState.verificationWindow ??= 0
+  securityState.verificationFailures ??= 0
   let rendering = 0
   async function challenge (req, res) {
     const now = Date.now()
@@ -186,11 +186,11 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (!alternativeMfa || req.body?.mfaAction !== 'send-email') return res.sendStatus(400)
     const id = req.body?.challengeId
     const entry = pending.get(id)
-    if (!bound(entry, req, now) || !entry.ready) return res.sendStatus(401)
+    if (!bound(entry, req, now) || entry.managementSession !== req.managementSession || !entry.ready) return res.sendStatus(401)
     if (entry.emailSent) return pendingResponse(id, entry, res)
-    if (entry.sending || now - lastMail < minute) return res.set('Retry-After', '60').sendStatus(429)
+    if (entry.sending || now - securityState.lastMail < minute) return res.set('Retry-After', '60').sendStatus(429)
     entry.sending = true
-    lastMail = now
+    securityState.lastMail = now
     const code = String(randomInt(1000000)).padStart(6, '0')
     try {
       await mail(code)
@@ -202,16 +202,16 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   }
   async function start (req, res, now) {
     clean(pending, now)
-    if (pending.size >= maxEntries || (email && !alternativeMfa && now - lastMail < minute)) {
+    if (pending.size >= maxEntries || (email && !alternativeMfa && now - securityState.lastMail < minute)) {
       res.set('Retry-After', '60').sendStatus(429)
       return
     }
     const id = token()
     const code = email && !alternativeMfa ? String(randomInt(1000000)).padStart(6, '0') : null
-    const entry = { ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email || alternativeMfa }
+    const entry = { managementSession: req.managementSession, ip: req.socket.remoteAddress, origin: req.headers.origin, expires: now + 5 * minute, code, attempts: 0, ready: !email || alternativeMfa }
     pending.set(id, entry)
     if (email && !alternativeMfa) {
-      lastMail = now
+      securityState.lastMail = now
       try {
         await mail(code)
         entry.ready = true
@@ -226,15 +226,15 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   function verify (req, now) {
     const id = req.body?.challengeId
     const entry = pending.get(id)
-    if (!bound(entry, req, now) || !entry.ready) return false
-    if (now >= verificationWindow) {
-      verificationWindow = now + minute
-      verificationFailures = 0
+    if (!bound(entry, req, now) || entry.managementSession !== req.managementSession || !entry.ready) return false
+    if (now >= securityState.verificationWindow) {
+      securityState.verificationWindow = now + minute
+      securityState.verificationFailures = 0
     }
     // A single configured identity is shared by all addresses. Limit distributed
     // guessing as well as the per-IP and per-challenge limits.
-    if (verificationFailures >= 20) return false
-    verificationFailures++
+    if (securityState.verificationFailures >= 20) return false
+    securityState.verificationFailures++
     if (++entry.attempts >= 5) pending.delete(id)
     const method = req.body?.mfaMethod
     if (alternativeMfa && !['email', 'totp'].includes(method)) return false
@@ -245,18 +245,18 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
       if (typeof code !== 'string') return false
       if (code.length === 32 && !/[^a-f0-9]/.test(code) && typeof consumeRecoveryCode === 'function') {
         try {
-          if (consumeRecoveryCode(code) !== true) return false
+          if (consumeRecoveryCode(code, env.TOTP_SECRET) !== true) return false
         } catch { return false }
       } else {
         if (code.length !== 6 || /[^0-9]/.test(code)) return false
         const delta = authenticator.validate({ token: code, timestamp: now, window: 1 })
         if (delta === null) return false
         const step = Math.floor(now / 30000) + delta
-        if (step <= lastTotpStep) return false
-        lastTotpStep = step
+        if (step <= securityState.lastTotpStep) return false
+        securityState.lastTotpStep = step
       }
     }
-    verificationFailures--
+    securityState.verificationFailures--
     pending.delete(id)
     return true
   }
