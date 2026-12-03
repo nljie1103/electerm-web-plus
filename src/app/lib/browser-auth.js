@@ -113,7 +113,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const existing = (req.headers.cookie || '').split(';').map(s => s.trim())
       .find(s => s.startsWith('electerm_captcha_browser='))?.slice('electerm_captcha_browser='.length)
     const browserKey = /^[a-f0-9]{64}$/.test(existing || '') ? existing : randomBytes(32).toString('hex')
-    res.cookie('electerm_captcha_browser', browserKey, { ...cookieOptions(req), maxAge: 15 * minute })
+    res.cookie('electerm_captcha_browser', browserKey, { ...cookieOptions(req), maxAge: 30 * minute })
     return mfa.challenge(req, res, browserKey)
   }
 

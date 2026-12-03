@@ -7,12 +7,37 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
   const callbacks = useRef(onFailure)
   callbacks.current = { onFailure, onWaitingExpired, setAnswers }
   const id = challenge?.id
+  const clearAnswer = key => callbacks.current.setAnswers(prev => {
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+  // A server-issued duration belongs to a single part, not the whole form.
+  // Reconcile snapshots without losing local SDK errors for other widgets.
+  const syncParts = (instance, result) => {
+    if (!instance.independent || !result.partExpiresInMs) return
+    if (Array.isArray(result.verifiedParts)) instance.verified = result.verifiedParts
+    instance.failedParts = [...new Set([...instance.failedParts, ...(result.failedParts || [])])].filter(key => !instance.verified.includes(key))
+    for (const timer of Object.values(instance.partTimers)) clearTimeout(timer)
+    instance.partTimers = {}
+    if (instance.receipt) return
+    for (const [key, ttl] of Object.entries(result.partExpiresInMs)) {
+      if (instance.failedParts.includes(key)) continue
+      instance.partTimers[key] = setTimeout(() => {
+        if (instance.disposed || instance.failed || instance.receipt) return
+        instance.verified = instance.verified.filter(item => item !== key)
+        instance.failedParts = [...new Set([...instance.failedParts, key])]
+        clearAnswer(key)
+        setProgress({ ...instance })
+      }, Math.max(0, Math.min(300000, ttl)))
+    }
+  }
   useEffect(() => {
     const verified = Array.isArray(challenge?.verifiedParts) ? challenge.verifiedParts : []
     const ttl = Math.min(120000, Math.max(0, challenge?.expiresInMs ?? 120000))
     const receipt = typeof challenge?.receipt === 'string' && /^[a-f0-9]{64}$/.test(challenge.receipt) && verified.length === captchaParts(challenge).length ? challenge.receipt : null
-    const instance = { id, waiting: challenge?.waiting === true, verified, failedParts: challenge?.failedParts || [], replacements: {}, retrying: null, retryAt: 0, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
-    if (id && !challenge?.waiting) {
+    const instance = { id, independent: challenge?.independent === true, partTimers: {}, waiting: challenge?.waiting === true, verified, failedParts: challenge?.failedParts || [], replacements: {}, retrying: null, retryAt: 0, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
+    if (id && ((!challenge?.waiting && !instance.independent) || receipt)) {
       instance.timer = setTimeout(() => {
         if (instance.disposed) return
         instance.failed = true
@@ -23,11 +48,13 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
       }, ttl)
     }
     active.current = instance
+    syncParts(instance, challenge || {})
     setProgress({ ...instance })
     return () => {
       instance.disposed = true
       clearTimeout(instance.timer)
       clearTimeout(instance.retryTimer)
+      for (const timer of Object.values(instance.partTimers)) clearTimeout(timer)
     }
   }, [id])
   useEffect(() => {
@@ -58,15 +85,16 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ captchaId: id, part: key, partId: part.id, proof: answers[key], ...(wasWaiting ? { waiting: true } : {}) })
         })
-        if (response.status === 410 && wasWaiting && !instance.disposed) {
+        if (response.status === 410 && (wasWaiting || instance.independent) && !instance.disposed) {
           fail()
           callbacks.current.onWaitingExpired?.()
           return
         }
-        if (response.status === 422 && challenge.type === 'multiple' && !instance.disposed) {
+        if ([422, 409, 429, 503].includes(response.status) && challenge.type === 'multiple' && !instance.disposed) {
           instance.pending = null
           instance.failedParts = [...new Set([...instance.failedParts, key])]
-          callbacks.current.setAnswers(prev => { const next = { ...prev }; delete next[key]; return next })
+          clearTimeout(instance.partTimers[key])
+          clearAnswer(key)
           setProgress({ ...instance })
           return
         }
@@ -76,16 +104,31 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
         if (result.verified !== key) throw new Error('Unexpected CAPTCHA result')
         instance.verified = [...instance.verified, key]
         instance.pending = null
-        if (!(result.expiresInMs > 0 && result.expiresInMs <= 120000)) throw new Error('Expired CAPTCHA')
+        const maxTtl = instance.independent && !result.receipt ? 1800000 : 120000
+        if (!(result.expiresInMs > 0 && result.expiresInMs <= maxTtl)) throw new Error('Expired CAPTCHA')
         instance.expires = Date.now() + result.expiresInMs
-        clearTimeout(instance.timer)
-        instance.timer = setTimeout(fail, result.expiresInMs)
-        if (instance.verified.length === captchaParts(challenge).length) {
-          if (typeof result.receipt !== 'string' || !/^[a-f0-9]{64}$/.test(result.receipt) || !(result.expiresInMs > 0)) throw new Error('Missing CAPTCHA receipt')
-          instance.receipt = result.receipt
+        if (instance.independent) {
+          // A successful response supersedes a local expiry that fired in flight.
+          instance.failedParts = instance.failedParts.filter(item => item !== key)
+          syncParts(instance, result)
         }
+        clearTimeout(instance.timer)
+        if (instance.verified.length === captchaParts(challenge).length) {
+          if (typeof result.receipt !== 'string' || !/^[a-f0-9]{64}$/.test(result.receipt)) throw new Error('Missing CAPTCHA receipt')
+          instance.receipt = result.receipt
+          for (const timer of Object.values(instance.partTimers)) clearTimeout(timer)
+        }
+        if (!instance.independent || instance.receipt) instance.timer = setTimeout(fail, result.expiresInMs)
         setProgress({ ...instance })
-      } catch { fail() }
+      } catch {
+        if (instance.disposed) return
+        if (instance.independent) {
+          instance.pending = null
+          instance.failedParts = [...new Set([...instance.failedParts, key])]
+          clearAnswer(key)
+          setProgress({ ...instance })
+        } else fail()
+      }
     }
     verify()
   }, [challenge, answers, progress])
@@ -114,6 +157,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
         instance.verified = []
         instance.receipt = null
         clearTimeout(instance.timer)
+        callbacks.current.onWaitingExpired?.()
         return
       }
       if (response.status === 429) {
@@ -133,6 +177,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
       callbacks.current.setAnswers(prev => { const next = { ...prev }; delete next[key]; return next })
       instance.replacements = { ...instance.replacements, [key]: result.part }
       instance.failedParts = instance.failedParts.filter(p => p !== key)
+      syncParts(instance, result)
     } catch { /* keep this part retryable */ } finally {
       if (!instance.disposed) {
         instance.retrying = null

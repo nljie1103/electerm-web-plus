@@ -105,10 +105,33 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     return { answer, part: { ...publicData, id: partId, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) } }
   }
 
+  // Independent browser combinations keep local challenge freshness separate
+  // from previously verified parts and from the bounded batch lifetime.
+  function expireParts (entry, now) {
+    if (!entry.independent || entry.receipt) return
+    for (const [key, expires] of entry.deadlines) {
+      if (expires > now) continue
+      entry.deadlines.delete(key)
+      entry.verified?.delete(key)
+      entry.failed.add(key)
+      delete entry.answers[key]
+    }
+  }
+  function partState (entry, now) {
+    if (!entry.independent) return {}
+    return {
+      independent: true,
+      verifiedParts: [...(entry.verified || [])],
+      failedParts: [...entry.failed],
+      partExpiresInMs: Object.fromEntries([...entry.deadlines].map(([key, expires]) => [key, Math.max(0, expires - now)]))
+    }
+  }
+
   async function retryPart (req, res, browserKey, now) {
     const { captchaId, retryPart: key } = req.body
     const entry = captchas.get(captchaId)
     if (!browserKey || !bound(entry, req, now) || entry.browserKey !== browserKey) return res.sendStatus(410)
+    expireParts(entry, now)
     if (!entry.independent || entry.receipt || entry.verified?.has(key)) return res.sendStatus(409)
     const requirement = entry.requirements.find(p => p.key === key)
     if (!requirement || entry.verifying || entry.retrying) return res.sendStatus(409)
@@ -127,12 +150,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
       const partId = token()
       const { part, answer } = await generatePart(requirement, partId, partId)
       if (captchas.get(captchaId) !== entry || !bound(entry, req, Date.now())) return res.sendStatus(410)
-      if (entry.idle) part.waiting = true
+      if (cloudTypes.has(requirement.provider)) part.waiting = true
+      if (cloudTypes.has(requirement.provider)) entry.deadlines.delete(key)
+      else entry.deadlines.set(key, Math.min(entry.expires, Date.now() + 2 * minute))
       entry.answers[key] = answer
       const index = entry.requirements.indexOf(requirement)
       entry.publicData.challenges[index] = part
       entry.failed.delete(key)
-      res.json({ part, expiresInMs: entry.expires - Date.now() })
+      res.json({ part, expiresInMs: entry.expires - Date.now(), ...partState(entry, Date.now()) })
     } catch { res.sendStatus(503) } finally {
       entry.retrying = false
       rendering--
@@ -154,12 +179,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (browserKey) {
       for (const entry of captchas.values()) {
         if (entry.browserKey !== browserKey || !bound(entry, req, now)) continue
+        expireParts(entry, now)
         return res.json({
           ...entry.publicData,
           expiresInMs: entry.expires - now,
           waiting: entry.idle === true,
           verifiedParts: [...(entry.verified || [])],
           failedParts: [...(entry.failed || [])],
+          ...partState(entry, now),
           ...(entry.receipt ? { receipt: entry.receipt } : {})
         })
       }
@@ -169,7 +196,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     const recent = requests.get(ip)
     if (captchas.size + rendering >= maxEntries && generationBudget.length < 60 && (recent?.count || 0) < 8) {
       for (const [oldId, entry] of captchas) {
-        if (entry.idle && !entry.verifying) {
+        if ((entry.idle || (entry.independent && !entry.verified?.size && !entry.receipt)) && !entry.verifying && !entry.retrying) {
           captchas.delete(oldId)
           break
         }
@@ -185,6 +212,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     rendering++
     try {
       const parts = []
+      const generatedAt = new Map()
       const answers = Object.create(null)
       const requirements = types.flatMap(provider => provider !== 'tianai'
         ? [{ provider, key: provider }]
@@ -193,15 +221,23 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
           : [{ provider, key: provider, subtype: tianaiTypes[randomInt(tianaiTypes.length)] }])
       for (const requirement of requirements) {
         const { part, answer } = await generatePart(requirement, id, requirements.length === 1 ? id : id + '-' + requirement.key)
+        generatedAt.set(requirement.key, Date.now())
         answers[requirement.key] = answer
         parts.push(part)
       }
-      if (browserKey && idleCloud) for (const part of parts) part.waiting = true
+      const independent = !!browserKey && requirements.length > 1
+      const idle = !!browserKey && idleCloud && !independent
+      const lifetime = independent || idle ? idleLifetime : 2 * minute
+      const created = Date.now()
+      const deadlines = new Map()
+      for (const [index, requirement] of requirements.entries()) {
+        if (independent && !cloudTypes.has(requirement.provider)) deadlines.set(requirement.key, generatedAt.get(requirement.key) + 2 * minute)
+        if ((independent || idle) && cloudTypes.has(requirement.provider)) parts[index].waiting = true
+      }
       const publicData = requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts }
-      const idle = !!browserKey && idleCloud
-      const lifetime = idle ? idleLifetime : 2 * minute
-      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, independent: !!browserKey && requirements.length > 1, failed: new Set(), expires: Date.now() + lifetime })
-      res.json(browserKey ? { ...publicData, expiresInMs: lifetime, verifiedParts: [], ...(idle ? { waiting: true } : {}) } : publicData)
+      const entry = { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, independent, deadlines, failed: new Set(), expires: created + lifetime }
+      captchas.set(id, entry)
+      res.json(browserKey ? { ...publicData, expiresInMs: lifetime, verifiedParts: [], ...(idle ? { waiting: true } : {}), ...partState(entry, created) } : publicData)
     } catch {
       res.sendStatus(503)
     } finally {
@@ -232,23 +268,26 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     } catch { return false } finally { cloudVerifications-- }
   }
 
-  // Verify completed widgets immediately. Local challenges have their original
-  // deadline; cloud-only waiting descriptors start a two-minute batch on the
-  // first submitted proof. Provider-side token freshness is always checked.
+  // Verify completed widgets immediately. Independent combinations have
+  // per-part deadlines; single-provider and legacy batches keep their existing
+  // lifetime. Provider-side proof freshness is always checked.
   async function verifyCaptchaPart (req, now) {
     const { captchaId: id, part: key, proof } = req.body || {}
     if (typeof id !== 'string' || typeof key !== 'string') return { status: 400 }
     const entry = captchas.get(id)
     if (!bound(entry, req, now)) {
+      if ((type === 'multiple' && typeof req.body?.partId === 'string' && !entry) || (entry?.independent && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin)) return { status: 410 }
       if (idleCloud && req.body?.waiting === true && /^[a-f0-9]{64}$/.test(id) &&
         (!entry || (entry.idle && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin))) {
         return { status: 410 }
       }
       return { status: 401 }
     }
+    expireParts(entry, now)
     const part = entry.requirements.find(item => item.key === key)
     if (!part || entry.receipt || entry.verified?.has(key)) return { status: 409 }
-    if (entry.verifying || entry.retrying || entry.failed.has(key)) return { status: 409 }
+    if (entry.verifying || entry.retrying) return { status: 409 }
+    if (entry.failed.has(key)) return { status: entry.independent ? 422 : 409 }
     const widget = entry.independent ? entry.publicData.challenges[entry.requirements.indexOf(part)] : null
     if (widget && req.body?.partId !== widget.id) return { status: 409 }
     if (entry.idle) {
@@ -261,11 +300,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     entry.verifying = false
     if (captchas.get(id) !== entry || !bound(entry, req, Date.now())) {
       captchas.delete(id)
-      return { status: 401 }
+      return { status: entry.independent ? 410 : 401 }
     }
-    if (!passed) {
+    const finished = Date.now()
+    expireParts(entry, finished)
+    if (!passed || entry.failed.has(key)) {
       if (entry.independent) {
         entry.failed.add(key)
+        entry.deadlines.delete(key)
         delete entry.answers[key]
         return { status: 422 }
       }
@@ -274,8 +316,12 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     }
     entry.verified.add(key)
     delete entry.answers[key]
-    if (entry.verified.size === entry.requirements.length) entry.receipt = token()
-    return { status: 200, verified: key, expiresInMs: Math.max(0, entry.expires - Date.now()), ...(entry.receipt ? { receipt: entry.receipt } : {}) }
+    if (entry.independent) entry.deadlines.set(key, Math.min(entry.expires, finished + 5 * minute))
+    if (entry.verified.size === entry.requirements.length) {
+      entry.receipt = token()
+      if (entry.independent) entry.expires = Math.min(entry.expires, finished + 2 * minute, ...entry.deadlines.values())
+    }
+    return { status: 200, verified: key, expiresInMs: Math.max(0, entry.expires - finished), ...partState(entry, finished), ...(entry.receipt ? { receipt: entry.receipt } : {}) }
   }
 
   async function verifyCaptcha (req, now) {
@@ -283,6 +329,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     const id = req.body?.captchaId
     const entry = captchas.get(id)
     if (!bound(entry, req, now) || entry.verifying || entry.retrying) return false
+    expireParts(entry, now)
     // A staged batch can only be consumed with the secret receipt, not the
     // public challenge ID or a client-reported success flag.
     if (entry.verified || entry.failed.size || req.body?.captchaReceipt !== undefined) {
@@ -301,7 +348,8 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     for (const part of [...required.filter(p => p.provider === 'image'), ...required.filter(p => p.provider === 'altcha'), ...required.filter(p => p.provider !== 'image' && p.provider !== 'altcha')]) {
       if (!await verifyPart(entry, part, required.length === 1 ? value : value[part.key], req, id, now)) return false
     }
-    return entry.expires > Date.now()
+    expireParts(entry, Date.now())
+    return entry.expires > Date.now() && !entry.failed.size
   }
   function pendingResponse (id, entry, res) {
     res.status(202).json({

@@ -124,8 +124,11 @@ test('mixed cloud and local CAPTCHA retains the real local challenge expiry', as
   let c
   await mfa.challenge(req({}), { json: value => { c = value } }, 'fixture-browser')
   assert.equal(c.waiting, undefined)
-  assert.equal(c.expiresInMs, 120000)
-  assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', proof: 'ABCD2' }), Date.now() + 120001)).status, 401)
+  assert.equal(c.independent, true)
+  assert.equal(c.expiresInMs, 1800000)
+  assert.equal(c.partExpiresInMs.image, 120000)
+  assert.equal(c.partExpiresInMs.recaptcha, undefined)
+  assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', partId: c.challenges[0].id, proof: 'ABCD2' }), Date.now() + 120001)).status, 422)
 })
 
 test('browser combination preserves verified parts across an independent failure and retry', async () => {
@@ -172,4 +175,55 @@ test('browser combination preserves verified parts across an independent failure
   const final = req({ captchaId: first.id, captchaReceipt: completed.receipt })
   assert.equal(await mfa.verifyCaptcha(final, Date.now()), true)
   assert.equal(await mfa.verifyCaptcha(final, Date.now()), false)
+})
+
+test('automatic Turnstile success and local expiry do not expire other waiting widgets', async () => {
+  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'turnstile,image,recaptcha' }, {
+    characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }),
+    cloudProviders: {
+      turnstile: { publicConfig: {}, verify: async () => true },
+      recaptcha: { publicConfig: {}, verify: async () => true }
+    }
+  })
+  const realNow = Date.now
+  let now = realNow()
+  Date.now = () => now
+  try {
+    let data
+    let status = 200
+    const get = async (body = {}) => {
+      status = 200
+      await mfa.challenge(req(body), { json: v => { data = v }, sendStatus: v => { status = v }, set () { return this } }, 'fixture-browser')
+      assert.equal(status, 200)
+      return data
+    }
+    const c = await get()
+    const [cf, image, google] = c.challenges
+    const verify = (p, proof) => mfa.verifyCaptchaPart(req({ captchaId: c.id, part: p.type, partId: p.id, proof }), now)
+    const first = await verify(cf, { token: 'cf-first' })
+    assert.equal(first.status, 200)
+    assert.equal(first.partExpiresInMs.turnstile, 300000)
+    assert.equal(first.receipt, undefined)
+    now += 121000
+    const middle = await get()
+    assert.equal(middle.id, c.id)
+    assert.deepEqual(middle.verifiedParts, ['turnstile'])
+    assert.deepEqual(middle.failedParts, ['image'])
+    assert.equal((await verify(image, 'ABCD2')).status, 422)
+    assert.equal((await verify(google, { token: 'google-first' })).status, 200)
+    now += 180000
+    const later = await get()
+    assert.deepEqual(later.verifiedParts, ['recaptcha'])
+    assert.ok(later.failedParts.includes('turnstile'))
+    const newImage = (await get({ captchaId: c.id, retryPart: 'image' })).part
+    assert.equal((await verify(newImage, 'ABCD2')).status, 200)
+    const newCf = (await get({ captchaId: c.id, retryPart: 'turnstile' })).part
+    assert.equal((await verify(newCf, { token: 'cf-first' })).status, 422)
+    const freshCf = (await get({ captchaId: c.id, retryPart: 'turnstile' })).part
+    const end = await verify(freshCf, { token: 'cf-fresh' })
+    assert.match(end.receipt, /^[a-f0-9]{64}$/)
+    assert.ok(end.expiresInMs <= 120000)
+    assert.equal(await mfa.verifyCaptcha(req({ captchaId: c.id, captchaReceipt: end.receipt }), now + end.expiresInMs + 1), false)
+    assert.equal(await mfa.verifyCaptcha(req({ captchaId: c.id, captchaReceipt: end.receipt }), now), true)
+  } finally { Date.now = realNow }
 })
