@@ -133,3 +133,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   rollback or live policy changes. Existing installations gain history on
   their next save. Focused regression 47/47 and changed-file lint passed.
   External provider verification and UI remain pending.
+
+- Added isolated account-store foundation using pinned @node-rs/argon2 2.2.2
+  (Argon2id, 19 MiB, two passes), private SQLite, unique normalized names,
+  password reset, disabling and monotonic account versions. Verification
+  rechecks account status/version after asynchronous hashing; hash concurrency
+  is bounded per store instance. Account mutations and minimal audit entries
+  commit atomically. No account HTTP API or login integration, no live session
+  revocation yet; multi-user remains inaccessible. Focused tests 50/50 passed.
+  Tested on Node 22 with existing native dependency; clean Node 24 install
+  and cross-architecture build remain required.
