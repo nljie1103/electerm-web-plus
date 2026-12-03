@@ -39,41 +39,17 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
     let disposed = false
     let settled = false
     let widget
-    let timer
-    let watcher
-    let shown = false
-    const ready = () => {
-      if (disposed || settled) return
-      shown = true
-      clearTimeout(timer)
-      clearInterval(watcher)
-      setBusy(false)
-    }
-    const checkVisible = () => {
-      const host = root.current
-      if (!host) return false
-      // An embedded waiting control can be visible before the SDK fires ready.
-      // This only ends the loading indicator; never establishes proof.
-      const visible = [...host.querySelectorAll('iframe, button, [role="button"]')].some(el => {
-        const rect = el.getBoundingClientRect()
-        const style = window.getComputedStyle(el)
-        return rect.width >= 40 && rect.height >= 20 && style.display !== 'none' && style.visibility !== 'hidden'
-      })
-      if (visible) ready()
-      return visible
-    }
     const fail = code => {
       if (disposed || settled) return
       settled = true
-      clearTimeout(timer)
-      clearInterval(watcher)
       setBusy(false)
+      // Preserve the genuine provider error category without logging tickets.
+      console.warn('[Tencent CAPTCHA]', code)
       callbacks.current.onError(code)
     }
+    setBusy(true)
     loadSdk(challenge.tencentRegion ?? 'cn').then(SDK => {
       if (disposed || !root.current) return
-      timer = setTimeout(() => { if (!shown && !checkVisible()) fail('tencent-load-timeout') }, 20000)
-      watcher = setInterval(checkVisible, 200)
       widget = new SDK(root.current, challenge.captchaAppId, result => {
         if (disposed || settled) return
         const errorCode = Number(result?.errorCode)
@@ -81,22 +57,21 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
           return fail(errorCode >= 1001 && errorCode <= 1099 && Number.isInteger(errorCode) ? 'tencent-' + errorCode : 'tencent-provider-error')
         }
         settled = true
-        clearTimeout(timer)
-        clearInterval(watcher)
         setBusy(false)
         callbacks.current.onProof({ ticket: result.ticket, randstr: result.randstr })
       }, {
         type: 'embed',
         enableAutoCheck: false,
-        userLanguage: lang === 'zh' ? 'zh-cn' : 'en',
-        ready
+        userLanguage: lang === 'zh' ? 'zh-cn' : 'en'
       })
+      // SDK loading and a rendered challenge are different states. Once
+      // show() is invoked, the native SDK owns its waiting UI and errors.
+      // Never destroy an interactive widget because ready() has not fired.
       widget.show()
+      if (!disposed && !settled) setBusy(false)
     }).catch(err => fail(err.message === 'tencent-region-reload' ? err.message : 'tencent-1001'))
     return () => {
       disposed = true
-      clearTimeout(timer)
-      clearInterval(watcher)
       try { widget?.destroy?.() } catch { /* provider already disposed */ }
     }
   }, [challenge, lang])

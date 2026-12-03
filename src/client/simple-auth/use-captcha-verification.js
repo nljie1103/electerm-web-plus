@@ -36,7 +36,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
     const verified = Array.isArray(challenge?.verifiedParts) ? challenge.verifiedParts : []
     const ttl = Math.min(120000, Math.max(0, challenge?.expiresInMs ?? 120000))
     const receipt = typeof challenge?.receipt === 'string' && /^[a-f0-9]{64}$/.test(challenge.receipt) && verified.length === captchaParts(challenge).length ? challenge.receipt : null
-    const instance = { id, independent: challenge?.independent === true, partTimers: {}, waiting: challenge?.waiting === true, verified, failedParts: challenge?.failedParts || [], replacements: {}, retrying: null, retryAt: 0, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
+    const instance = { id, independent: challenge?.independent === true, partTimers: {}, waiting: challenge?.waiting === true, verified, failedParts: challenge?.failedParts || [], replacements: {}, partErrors: {}, retrying: null, retryAt: 0, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
     if (id && ((!challenge?.waiting && !instance.independent) || receipt)) {
       instance.timer = setTimeout(() => {
         if (instance.disposed) return
@@ -132,10 +132,13 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
     }
     verify()
   }, [challenge, answers, progress])
-  const markPartFailed = key => {
+  const markPartFailed = (key, code) => {
     const instance = active.current
     if (!instance || instance.disposed || instance.verified.includes(key) || instance.pending === key) return
     instance.failedParts = [...new Set([...instance.failedParts, key])]
+    if (typeof code === 'string' && /^tencent-(?:10[0-9]{2}|provider-error|region-reload)$/.test(code)) {
+      instance.partErrors = { ...instance.partErrors, [key]: code }
+    }
     setProgress({ ...instance })
   }
   const retryPart = async key => {
@@ -177,6 +180,9 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
       callbacks.current.setAnswers(prev => { const next = { ...prev }; delete next[key]; return next })
       instance.replacements = { ...instance.replacements, [key]: result.part }
       instance.failedParts = instance.failedParts.filter(p => p !== key)
+      const nextErrors = { ...instance.partErrors }
+      delete nextErrors[key]
+      instance.partErrors = nextErrors
       syncParts(instance, result)
     } catch { /* keep this part retryable */ } finally {
       if (!instance.disposed) {

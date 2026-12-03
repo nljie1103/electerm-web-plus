@@ -53,7 +53,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
   }
   const error = (type, code) => {
     reset(type)
-    if (independent) progress.markPartFailed?.(type)
+    if (independent) progress.markPartFailed?.(type, code)
     else onError(code)
   }
   return (
@@ -73,7 +73,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                 : independent && progress.failedParts?.includes(answerKey(part))
                   ? (
                     <div className='plus-captcha-part-error' role='alert'>
-                      <CloseCircleOutlined /> {lang === 'zh' ? '此项验证失败或过期' : 'This verification failed or expired'}
+                      <CloseCircleOutlined /> {progress.partErrors?.[answerKey(part)] && /^tencent-10[0-9]{2}$/.test(progress.partErrors[answerKey(part)]) ? (lang === 'zh' ? '腾讯 SDK 返回错误（' : 'Tencent SDK error (') + progress.partErrors[answerKey(part)].slice(8) + ')' : lang === 'zh' ? '此项验证失败或过期' : 'This verification failed or expired'}
                       <Button size='small' loading={progress.retrying === answerKey(part)} disabled={disabled || !!progress.pending || !!progress.retrying || progress.retryAt > Date.now()} onClick={() => { if (part.type === 'image') setImageDraft(''); progress.retryPart(answerKey(part)) }}>{lang === 'zh' ? '重试此项' : 'Retry this CAPTCHA'}</Button>
                       {progress.retryAt > Date.now() && <span>{lang === 'zh' ? '请求过于频繁，请稍后重试' : 'Rate limited; retry shortly'}</span>}
                     </div>
