@@ -143,3 +143,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   revocation yet; multi-user remains inaccessible. Focused tests 50/50 passed.
   Tested on Node 22 with existing native dependency; clean Node 24 install
   and cross-architecture build remain required.
+
+- Added internal SSH credential vault (private SQLite and AES-256-GCM key,
+  authenticated resource/owner/revision binding, host-only provisioning,
+  revision-checked update/delete, retired IDs cannot be reused).
+  Resolving credentials requires a current account version and explicit Casbin
+  resource:connect permission; checks account again after async authorization.
+  Audit events contain IDs and operation names only. No browser routes or
+  SSH dispatcher integration yet; never serialize resolved secrets to clients.
+  Focused regression 53/53 passed. Policy refresh/revocation must be integrated
+  before live multi-user operation. Key and DB require protected backups.
