@@ -208,3 +208,16 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   logout still revokes. Not tamper-proof against the service/host account.
   Added explicit startup gate refusing PLUS_MULTI_USER enablement while
   upstream process-global dispatchers are not isolated.
+
+- Added Tianai official Java 1.5.6 sidecar (Maven/Java 21) and locally
+  bundled official web SDK built from 8b3dcafda7e8333b5692ec720799c534d40226eb.
+  The Java bridge uses a private bearer-protected service, bounded requests,
+  one-use challenges, and official ImageCaptchaApplication matching.
+  Electerm binds the upstream ID to its own origin/peer-bound login challenge,
+  never trusts the SDK's callback, and rejects provider outages. Five types
+  generate successfully in the actual Java service. Production Chromium
+  rendered slider, rotation, concat and word click with the official SDK and
+  rejected invalid/replayed proofs. POW requires WebAssembly in its local
+  isolated frame; live proof test must be verified before full acceptance.
+  Host-only service URL/token; type selectable in security settings.
+  Focused tests 63/63, Java 21 Maven and Node 24 Vite builds passed.

@@ -14,15 +14,16 @@ const fields = new Set([
   'CAPTCHA_TYPE', 'ENABLE_EMAIL_2FA', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER',
   'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'ENABLE_TOTP', 'TOTP_SECRET',
   'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
-  'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_URL'
+  'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_TYPE'
 ])
 const providers = new Set(['none', 'image', 'slider', 'tianai', 'tencent', 'geetest'])
-function validate (value) {
+function validate (value, legacy = false) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid settings')
   for (const [key, v] of Object.entries(value)) {
-    if (!fields.has(key) || typeof v !== 'string' || v.length > 4096 || [0, 10, 13].some(code => v.includes(String.fromCharCode(code)))) {
+    if (!(fields.has(key) || (legacy && key === 'TIANAI_URL')) || typeof v !== 'string' || v.length > 4096 || [0, 10, 13].some(code => v.includes(String.fromCharCode(code)))) {
       throw new TypeError('Invalid settings field')
     }
+    if (key === 'TIANAI_TYPE' && !['SLIDER', 'ROTATE', 'CONCAT', 'WORD_IMAGE_CLICK', 'POW'].includes(v)) throw new TypeError('Invalid Tianai type')
     if (key === 'CAPTCHA_TYPE' && !providers.has(v)) throw new TypeError('Invalid CAPTCHA provider')
     if (['ENABLE_EMAIL_2FA', 'ENABLE_TOTP'].includes(key) && !['0', '1'].includes(v)) throw new TypeError('Invalid flag')
     if (key === 'SMTP_PORT' && !/^[0-9]{1,5}$/.test(v)) throw new TypeError('Invalid port')
@@ -107,7 +108,9 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
       decipher.setAAD(aad)
       decipher.setAuthTag(blob.subarray(12, 28))
       const value = JSON.parse(Buffer.concat([decipher.update(blob.subarray(28)), decipher.final()]))
-      validate(value)
+      validate(value, true)
+      // Older builds accepted an unused URL. Never apply it to the host-only service address.
+      delete value.TIANAI_URL
       return value
     }
     function read () {

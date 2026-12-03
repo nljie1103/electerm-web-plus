@@ -4,7 +4,8 @@ import { Secret, TOTP } from 'otpauth'
 import { SafetyOutlined } from '@ant-design/icons'
 
 const fields = [
-  ['CAPTCHA_TYPE', ['none', 'image', 'slider', 'tencent', 'geetest']],
+  ['CAPTCHA_TYPE', ['none', 'image', 'slider', 'tianai', 'tencent', 'geetest']],
+  ['TIANAI_TYPE', ['SLIDER', 'ROTATE', 'CONCAT', 'WORD_IMAGE_CLICK', 'POW']],
   ['ENABLE_EMAIL_2FA', ['0', '1']],
   ['SMTP_HOST'], ['SMTP_PORT'], ['SMTP_USER'], ['SMTP_PASS', 'secret'],
   ['SMTP_FROM'], ['AUTH_EMAIL'],

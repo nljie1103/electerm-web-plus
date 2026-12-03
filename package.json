@@ -182,7 +182,8 @@
     ],
     "ignore": [
       "/public/",
-      "src/client/entry-web/rle.js"
+      "src/client/entry-web/rle.js",
+      "src/client/statics/plus-tianai/**"
     ],
     "sourceType": "module"
   },

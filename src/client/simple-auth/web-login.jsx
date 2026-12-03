@@ -240,7 +240,7 @@ export default auto(function Login ({ store }) {
                 </Space.Compact>
                 {captchaEnabled && (
                   <div className='login-verification'>
-                    {['tencent', 'geetest'].includes(captcha?.type) && (
+                    {['tianai', 'tencent', 'geetest'].includes(captcha?.type) && (
                       <CloudCaptcha
                         key={captcha.id}
                         challenge={captcha}

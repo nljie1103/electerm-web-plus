@@ -1,0 +1,44 @@
+# 天爱验证码（官方 Java 1.5.6）
+
+本项目通过 Maven 固定依赖 `cloud.tianai.captcha:tianai-captcha:1.5.6`，
+保留官方生成、轨迹验证实现；Electerm Plus 仅增加内部 HTTP 桥接、一次性挑战和登录绑定。
+前端使用官方 SDK 同版本源码构建，存放在 `src/client/statics/plus-tianai/tac`，不从 CDN 加载。
+上游源代码：[dromara/tianai-captcha](https://github.com/dromara/tianai-captcha)，
+固定源码提交 `8b3dcafda7e8333b5692ec720799c534d40226eb`。
+SDK 保留原木兰宽松许可证 MulanPSL-2.0；本项目原 MIT 不变。
+
+## 主机启动（Java 21 / Maven 3.9+）
+
+在仓库根目录运行 `mvn -f plus/tianai/pom.xml -B package`。
+为 Java 服务和 Electerm Plus 进程设置相同的随机 `TIANAI_TOKEN`
+（例如本机执行 `openssl rand -hex 32` 生成，不要提交或分享）。
+Java 进程默认监听 127.0.0.1:8081：
+
+```sh
+java -Djava.awt.headless=true -jar plus/tianai/target/tianai-service-1.0.0.jar
+```
+
+在 Electerm 的启动环境中设置 `ENABLE_AUTH=1`、已有的安全 `SERVER_PASS`、
+`TIANAI_URL=http://127.0.0.1:8081`、相同的 `TIANAI_TOKEN`。
+通过环境变量 `CAPTCHA_TYPE=tianai` 或登录安全设置选择天爱，并重启。
+`TIANAI_TYPE` 默认 SLIDER，可选 ROTATE、CONCAT、WORD_IMAGE_CLICK、POW。
+POW 是工作量证明而不是图形行为验证；不默认启用。
+
+Java 地址和共享密钥为主机专用启动配置，不提供浏览器编辑接口。
+禁止将 Java 服务直接发布到公网；同机部署默认回环地址，容器部署仅允许私有网络。
+服务故障、过期、失败或重复挑战均拒绝登录；无自动降级。
+启用前应保留主机恢复访问方式并实测登录。
+
+## 前端 SDK 构建
+
+`sh plus/tianai/build-sdk.sh /绝对路径/到/仓库/src/client/statics/plus-tianai`
+在临时目录拉取固定提交，执行 npm ci 和官方 buildprod，
+将官方 `dist/tac` 与 SDK LICENSE 复制至指定**空目录**。
+更新 SDK 前需要重新验证全部验证码类型与授权流程，核实许可。
+现有 vendored SDK 由该固定提交构建；SHA256：
+- js/tac.min.js: 9c8b2887f33020ba61eaf1f0d71cef76153ea862b378ab60e3ae2aed1ee325fc
+- css/tac.css: daf8f79f8f04d09f24afd24a556e169b0dbdd1b84d560273d8f54ec50f66beeb
+- images/dun.jpeg: d9178a8c4cca36e3df6c3acd7e895ce9d34dd60ef3f1cf4a70c94d4324ed96e7
+
+官方 SDK 在不带 same-origin 权限的 iframe 中运行，生成结果由 Electerm 传入，
+轨迹由 iframe 返回，最终登录由后端向 Java 服务验证；浏览器回调不代表通过校验。

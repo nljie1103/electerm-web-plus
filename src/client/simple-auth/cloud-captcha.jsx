@@ -5,13 +5,19 @@ import { Button } from 'antd'
 // authenticated terminal page. Providers must be tested with real app IDs
 // before treating this preview as production-ready.
 function frameDocument (challenge, nonce, language) {
+  const local = challenge.type === 'tianai'
+  const assetBase = local ? new URL(window.et.basePath + '/plus-tianai/tac/', window.location.origin).href : null
+  const wasm = local && challenge.challenge?.type === 'POW' ? " 'wasm-unsafe-eval'" : ''
+  const localCsp = local ? '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'' + wasm + ' ' + window.location.origin + '; style-src \'unsafe-inline\' ' + window.location.origin + '; img-src data: ' + window.location.origin + '; worker-src blob:; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">' : ''
   const config = JSON.stringify({
     provider: challenge.type,
     id: challenge.captchaAppId || challenge.captchaId,
     nonce,
-    language
+    language,
+    tianai: challenge.type === 'tianai' ? challenge.challenge : null,
+    assetBase
   }).replace(/</g, '\\u003c')
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:14px system-ui;margin:8px;text-align:center}button{padding:9px 16px;cursor:pointer}</style></head><body><button id="start" disabled></button><p id="status" role="status"></p><script>
+  return `<!doctype html><html><head><meta charset="utf-8">${localCsp}<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:14px system-ui;margin:8px;text-align:center}button{padding:9px 16px;cursor:pointer}</style></head><body><button id="start" disabled></button><p id="status" role="status"></p><script>
 const config = ${config};
 const start = document.getElementById('start');
 const status = document.getElementById('status');
@@ -19,12 +25,39 @@ start.textContent = config.language === 'zh' ? '开始验证' : 'Start verificat
 const send = (kind, proof) => parent.postMessage({nonce: config.nonce, kind, proof}, '*');
 const fail = () => { status.textContent = config.language === 'zh' ? '验证加载失败，请刷新' : 'Verification unavailable; refresh'; send('error'); };
 const script = document.createElement('script');
-script.src = config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : 'https://static.geetest.com/v4/gt4.js';
+if (config.provider === 'tianai') {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('css/tac.css', config.assetBase).href;
+  document.head.appendChild(css);
+}
+
+script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : 'https://static.geetest.com/v4/gt4.js';
 script.onerror = fail;
 const timer = setTimeout(fail, 15000);
 script.onload = () => {
   try {
-    if (config.provider === 'tencent') {
+    if (config.provider === 'tianai') {
+      const root = document.createElement('div');
+      root.id = 'tac-root';
+      document.body.appendChild(root);
+      const tacConfig = new CaptchaConfig({
+        bindEl: '#tac-root',
+        requestCaptchaDataUrl: 'unused',
+        validCaptchaUrl: 'unused',
+        btnRefreshFun: () => send('refresh'),
+        btnCloseFun: () => send('refresh')
+      });
+      tacConfig.requestCaptchaData = () => Promise.resolve({code: 200, data: config.tianai});
+      tacConfig.validCaptcha = (id, track) => {
+        if (id !== config.tianai.id || !track || typeof track !== 'object') return fail();
+        send('proof', track);
+      };
+      const tac = new TAC(tacConfig, {logoUrl: null});
+      start.onclick = () => { start.disabled = true; tac.init(); };
+      clearTimeout(timer);
+      start.disabled = false;
+    } else if (config.provider === 'tencent') {
       const captcha = new TencentCaptcha(config.id, res => {
         if (res && res.ret === 0 && typeof res.ticket === 'string' && !res.ticket.startsWith('trerror') && typeof res.randstr === 'string') {
           start.disabled = true; send('proof', {ticket: res.ticket, randstr: res.randstr});
@@ -57,13 +90,15 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
   const frame = useRef(null)
   const nonce = useMemo(() => Array.from(window.crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(''), [challenge.id])
   const [failed, setFailed] = useState(false)
-  const handlers = useRef({ onProof, onError })
-  handlers.current = { onProof, onError }
+  const handlers = useRef({ onProof, onError, onRefresh })
+  handlers.current = { onProof, onError, onRefresh }
   useEffect(() => {
     setFailed(false)
     const receive = event => {
       if (event.source !== frame.current?.contentWindow || event.origin !== 'null' || event.data?.nonce !== nonce) return
-      if (event.data.kind === 'error') {
+      if (event.data.kind === 'refresh' && challenge.type === 'tianai') {
+        handlers.current.onRefresh()
+      } else if (event.data.kind === 'error') {
         setFailed(true)
         handlers.current.onError()
       } else if (event.data.kind === 'proof' && event.data.proof && typeof event.data.proof === 'object') {
@@ -72,12 +107,12 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
     }
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
-  }, [nonce])
+  }, [nonce, challenge.type])
   const doc = useMemo(() => frameDocument(challenge, nonce, lang), [challenge, nonce, lang])
   return (
     <>
-      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox='allow-scripts allow-popups' srcDoc={doc} style={{ width: '100%', height: 360, border: 0, background: '#fff', borderRadius: 4 }} />}
-      {verified && <span role='status'>{lang === 'zh' ? '验证已完成，请登录' : 'Verification ready; sign in'}</span>}
+      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: 360, border: 0, background: '#fff', borderRadius: 4 }} />}
+      {verified && <span role='status'>{lang === 'zh' ? '已提交验证数据，请登录' : 'Verification data ready; sign in'}</span>}
       {failed && <Button block onClick={onRefresh}>{refreshLabel}</Button>}
     </>
   )

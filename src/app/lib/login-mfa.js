@@ -2,6 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto
 import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
+import { createTianai } from '../../../plus/captcha/tianai.js'
 import { createGeeTest, createTencent } from '../../../plus/captcha/cloud.js'
 
 const minute = 60_000
@@ -31,14 +32,15 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, consumeRecoveryCode } = {}) {
+export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, tianaiProvider, consumeRecoveryCode } = {}) {
   const type = env.CAPTCHA_TYPE || 'none'
-  if (!['none', 'image', 'slider', 'tencent', 'geetest'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
+  if (!['none', 'image', 'slider', 'tencent', 'geetest', 'tianai'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
   const email = flag(env.ENABLE_EMAIL_2FA)
   const totp = flag(env.ENABLE_TOTP)
   const active = type !== 'none' || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
   const isCloud = ['tencent', 'geetest'].includes(type)
+  const tianai = type === 'tianai' ? (tianaiProvider || createTianai(env)) : null
   // Resolve the SDK lazily and retain startup validation for the synchronous provider.
   let adapter = cloudProvider
   if (isCloud && !adapter && type === 'geetest') adapter = createGeeTest(env)
@@ -81,9 +83,12 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     const id = token()
     rendering++
     try {
-      const { answer, publicData } = isCloud
-        ? { answer: null, publicData: { type, ...(await getCloud()).publicConfig } }
-        : await captchaFactory(type)
+      const generated = tianai ? await tianai.generate() : null
+      const { answer, publicData } = generated
+        ? { answer: generated.id, publicData: { type, challenge: generated.data } }
+        : isCloud
+          ? { answer: null, publicData: { type, ...(await getCloud()).publicConfig } }
+          : await captchaFactory(type)
       captchas.set(id, { answer, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
       res.json({ ...publicData, id })
     } catch {
@@ -99,6 +104,11 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (!bound(entry, req, now)) return false
     captchas.delete(id)
     const value = req.body?.captchaAnswer
+    if (tianai) {
+      if (cloudVerifications >= 4) return false
+      cloudVerifications++
+      try { return (await tianai.verify(entry.answer, value)) === true } catch { return false } finally { cloudVerifications-- }
+    }
     if (isCloud) {
       const proof = value
       const ticket = type === 'tencent' ? proof?.ticket : proof?.lot_number
