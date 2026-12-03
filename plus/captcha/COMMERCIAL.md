@@ -104,6 +104,8 @@
 | API SecretId | `TENCENT_SECRET_ID` |
 | API SecretKey（秘密） | `TENCENT_SECRET_KEY` |
 
+验证码控制台只生成 CaptchaAppId 和 AppSecretKey 两项。SecretId 与 SecretKey 不是重复字段，而是调用官方云 API 的签名凭据，须在访问管理（CAM）中另外创建。项目界面将这两组凭据分开显示；建议使用专用最小权限子账号。
+
 CaptchaAppId 不等于腾讯云账号 APPID。当前使用官方中国站 SDK 端点 `captcha.tencentcloudapi.com` 的 `DescribeCaptchaResult`，不要将仅适用于其他接口或国际站的配置直接混用。代理部署时 UserIp 取直接连接对端，必须现场核实票据验证是否适用该网络拓扑。
 
 [快速入门](https://cloud.tencent.com/document/product/1110/36839) · [操作指南](https://cloud.tencent.com/document/product/1110/36831) · [服务端 API](https://cloud.tencent.com/document/api/1110/36926)
@@ -129,6 +131,8 @@ CaptchaAppId 不等于腾讯云账号 APPID。当前使用官方中国站 SDK �
 ---
 
 ## ⚙️ 在 Electerm Web Plus 启用
+
+配置页面为每个商业平台显示字段填写进度，包括尚未启用的平台；字段齐全不表示真实服务端验证已经成功。启动环境提供的密钥只显示配置状态，不返回其明文。网页已保存的商业平台密钥可在对应平台点击「查看已保存密钥」，每次需要完整登录后的两分钟内一次性授权，30 秒后或离开窗口自动隐藏，并记录安全审计。此操作会将所选平台的已保存密钥临时返回当前浏览器，务必在可信设备操作；不开放 TOTP 种子、SMTP 密码或主机启动密钥的查看接口。
 
 推荐先在启用了 `PLUS_SECURITY_DIR` 的实例中通过登录安全设置配置；也可在主机 `.env` 中使用[完整环境变量示例](../../.sample.env)。已经保存的安全配置可能覆盖启动环境的相应字段。
 

@@ -38,7 +38,10 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const data = await response.json()
-    assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, policy: { CAPTCHA_TYPE: 'none', TIANAI_TYPE: 'SLIDER', TIANAI_MODE: 'random', ENABLE_EMAIL_2FA: '0', ENABLE_TOTP: '0', MFA_MODE: 'all' }, hasPrevious: true, recoveryCount: 0, runningRevision: 0, restartRequired: true })
+    const { credentialStatus, ...original } = data
+    assert.deepEqual(credentialStatus.SMTP_PASS, { configured: true, source: 'saved' })
+    assert.deepEqual(credentialStatus.TENCENT_SECRET_ID, { configured: true, source: 'saved' })
+    assert.deepEqual(original, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, policy: { CAPTCHA_TYPE: 'none', TIANAI_TYPE: 'SLIDER', TIANAI_MODE: 'random', ENABLE_EMAIL_2FA: '0', ENABLE_TOTP: '0', MFA_MODE: 'all' }, hasPrevious: true, recoveryCount: 0, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
     const put = (revision, patch, origin = base, totpProof) => fetch(path, {
       method: 'PUT',
@@ -50,6 +53,24 @@ test('management settings require real authentication and redact secrets', async
       assert.equal(response.status, 200)
       headers.cookie = response.headers.get('set-cookie').split(';')[0]
     }
+    const reveal = (revision, provider, origin = base, authenticated = true) => fetch(path + '/reveal-provider', {
+      method: 'POST',
+      headers: { ...(authenticated ? headers : {}), origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ revision, provider })
+    })
+    assert.equal((await reveal(1, 'tencent', base, false)).status, 401)
+    assert.equal((await reveal(1, 'tencent', 'https://invalid.example')).status, 403)
+    const revealed = await reveal(1, 'tencent')
+    assert.equal(revealed.status, 200)
+    assert.equal(revealed.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await revealed.json(), { revision: 1, credentials: { TENCENT_SECRET_ID: 'fixture-id' } })
+    assert.equal((await reveal(1, 'tencent')).status, 403)
+    assert.ok(store.listAudit(Number.MAX_SAFE_INTEGER, 50).some(entry => entry.event === 'provider-secret-reveal'))
+    await relogin()
+    assert.equal((await reveal(0, 'tencent')).status, 409)
+    await relogin()
+    assert.equal((await reveal(1, 'smtp')).status, 400)
+    await relogin()
     assert.equal((await put(1, { CAPTCHA_TYPE: 'altcha' }, 'https://invalid.example')).status, 403)
     assert.equal((await put(1, { ENABLE_TOTP: '1' })).status, 400)
     assert.equal(store.read().revision, 1)

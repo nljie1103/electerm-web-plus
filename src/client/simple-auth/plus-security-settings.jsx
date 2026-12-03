@@ -4,10 +4,11 @@ import { Secret, TOTP } from 'otpauth'
 import './plus-security-settings.styl'
 import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
-import { providers, providerFields, emailFields, requiresTotpConfirmation, validTotpProof } from './security-form-fields.js'
+import { providers, providerFields, emailFields, requiresTotpConfirmation, validTotpProof, providerProgress } from './security-form-fields.js'
 
 export default function SecuritySettings () {
   const [data, setData] = useState(null)
+  const [revealed, setRevealed] = useState(null)
   const [patch, setPatch] = useState({})
   const [totpProof, setTotpProof] = useState('')
   const [showManualSecret, setShowManualSecret] = useState(false)
@@ -19,7 +20,7 @@ export default function SecuritySettings () {
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
   const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof({}) }
-  const clearDraft = () => { setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
+  const clearDraft = () => { setRevealed(null); setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
     try {
@@ -45,6 +46,7 @@ export default function SecuritySettings () {
     if (pending.current) return
     pending.current = true
     setBusy(true)
+    setRevealed(null)
     setMessage(null)
     try { await fn() } catch {
       setMessage({ type: 'error', text: t('Request failed. Check the server and sign-in state.', '请求失败，请检查服务及登录状态。') })
@@ -58,7 +60,20 @@ export default function SecuritySettings () {
   useEffect(() => {
     run(load)
   }, [])
-  const update = (key, value) => setPatch(previous => ({ ...previous, [key]: value }))
+  useEffect(() => {
+    if (!revealed) return
+    const timer = setTimeout(() => setRevealed(null), 30000)
+    const hide = () => setRevealed(null)
+    window.addEventListener('blur', hide)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('blur', hide)
+    }
+  }, [revealed])
+  const update = (key, value) => {
+    setRevealed(null)
+    setPatch(previous => ({ ...previous, [key]: value }))
+  }
   const policy = { ...data?.policy, ...patch }
   const selectedProviders = (policy.CAPTCHA_TYPE || 'none').split(',').filter(p => p !== 'none')
   const selectedTianai = (policy.TIANAI_TYPE ?? 'SLIDER').split(',').filter(Boolean)
@@ -76,25 +91,34 @@ export default function SecuritySettings () {
   })
   const renderField = ([key, en, cn, example, secret]) => {
     const edited = Object.hasOwn(patch, key)
-    const stored = secret ? data.configuredSecrets[key] : Object.hasOwn(data.settings, key)
-    const label = t(en, cn)
+    const info = data.credentialStatus?.[key]
+    const stored = info?.configured ?? (secret ? !!data.configuredSecrets[key] : !!data.settings[key])
+    const source = info?.source
+    const visible = !edited && secret && revealed?.credentials?.[key]
+    const label = t(en, cn) + (key === 'RECAPTCHA_MIN_SCORE' ? t(' (optional, default 0.5)', '（可选，默认 0.5）') : '')
     const InputComponent = secret ? Input.Password : Input
     return (
       <div key={key} className='plus-security-field'>
         <label className='plus-security-label' htmlFor={'plus-' + key}>{label}</label>
         <InputComponent
           id={'plus-' + key} aria-label={label} disabled={busy} maxLength={4096}
-          autoComplete={secret ? 'new-password' : 'off'} value={edited ? patch[key] : (secret ? '' : data.settings[key] ?? '')}
-          placeholder={secret && stored ? t('Configured; enter a new value to replace', '已保存，输入新密钥即可替换') : t('Enter ' + en + (example ? ' (' + example + ')' : ''), '请输入' + cn + (example ? '（' + example + '）' : ''))}
+          autoComplete={secret ? 'new-password' : 'off'} value={edited ? patch[key] : (secret ? '' : info?.value ?? data.settings[key] ?? '')}
+          placeholder={secret && stored ? t('Configured; enter a new value to replace', '已配置，输入新密钥即可替换') : t('Enter ' + en + (example ? ' (' + example + ')' : ''), '请输入' + cn + (example ? '（' + example + '）' : ''))}
           onChange={e => {
             if (secret && !e.target.value) resetField(key)
             else update(key, e.target.value)
           }}
         />
+        {visible && <Input readOnly value={visible} aria-label={label + t(' (revealed)', '（已显示）')} autoComplete='off' />}
         <div className='plus-security-field-meta'>
-          <span>{edited ? t('Unsaved change', '待保存') : stored ? t('Saved', '已保存') : t('No saved override; startup configuration may apply', '未保存，可能使用启动环境配置')}</span>
+          <Tag color={edited ? 'orange' : stored ? 'green' : undefined}>{edited
+            ? (patch[key] ? t('Pending save', '待保存') : t('Pending removal', '待清除'))
+            : stored
+              ? (source === 'environment' ? t('From environment', '启动环境已配置') : t('Saved', '已保存'))
+              : t('Not configured', '未配置')}
+          </Tag>
           {edited && <Button type='link' size='small' disabled={busy} onClick={() => resetField(key)}>{t('Undo', '撤销修改')}</Button>}
-          {secret && stored && !edited && (
+          {secret && stored && source !== 'environment' && !edited && (
             <Button
               type='link' size='small' danger disabled={busy} onClick={() => {
                 if (window.confirm(t('Clear this saved secret on save?', '保存时清除此密钥？启用的服务可能无法使用。'))) update(key, '')
@@ -103,6 +127,54 @@ export default function SecuritySettings () {
             </Button>
           )}
         </div>
+      </div>
+    )
+  }
+  const revealProvider = provider => run(async () => {
+    setRevealed(null)
+    const response = await request(url + '/reveal-provider', 'POST', { revision: data.revision, provider })
+    if (!response.ok) {
+      setMessage({ type: 'error', text: t('Sign in again to view saved credentials. One fresh sign-in permits one sensitive action.', '请重新完整登录后查看密钥，每次重新登录仅授权一次敏感操作。') })
+      return
+    }
+    const result = await response.json()
+    setRevealed({ provider, credentials: result.credentials })
+  })
+  const providerTitle = ([id, en, cn]) => {
+    const { total, filled } = providerProgress(id, data.credentialStatus, patch)
+    return (
+      <div className='plus-security-provider-title'>
+        <strong>{t(en, cn)}</strong>
+        <Space wrap size={4}>
+          <Tag color={selectedProviders.includes(id) ? 'blue' : undefined}>{selectedProviders.includes(id) ? t('Selected', '已选用') : t('Not selected', '未选用')}</Tag>
+          <Tag color={filled === total ? 'green' : filled ? 'orange' : undefined}>{filled === total ? t('Fields complete (not tested)', '字段齐全（未验证）') : filled ? t('Incomplete', '配置不完整') : t('Not configured', '未配置')} · {filled}/{total}</Tag>
+        </Space>
+      </div>
+    )
+  }
+  const renderProvider = id => {
+    const fields = providerFields[id]
+    const revealable = fields.some(([key, , , , secret]) => secret && data.credentialStatus?.[key]?.configured && data.credentialStatus[key].source === 'saved')
+    return (
+      <div className='plus-security-provider-fields'>
+        {id === 'tencent'
+          ? (
+            <>
+              <h4>{t('CAPTCHA console credentials', '一、验证码控制台凭据')}</h4>
+              <div className='plus-security-grid'>{fields.slice(0, 2).map(renderField)}</div>
+              <h4>{t('Tencent Cloud API credentials (CAM)', '二、腾讯云 API 凭据（访问管理）')}</h4>
+              <p className='plus-security-muted'>{t('The official server-side ticket API also requires a signed request. Use a dedicated least-privilege CAM key.', '腾讯云官方服务端票据核查接口还需 API 签名。请使用仅授权验证码核查的专用子账号密钥。')}</p>
+              <div className='plus-security-grid'>{fields.slice(2).map(renderField)}</div>
+              <a href='https://console.cloud.tencent.com/cam/capi' target='_blank' rel='noreferrer'>{t('Open CAM API key management', '前往腾讯云 API 密钥管理')}</a>
+            </>
+            )
+          : <div className='plus-security-grid'>{fields.map(renderField)}</div>}
+        {revealable && (
+          <Space wrap>
+            <Button disabled={busy || dirty} onClick={() => revealed?.provider === id ? setRevealed(null) : revealProvider(id)}>{revealed?.provider === id ? t('Hide saved credentials', '隐藏已保存密钥') : t('View saved credentials', '查看已保存密钥')}</Button>
+            <span className='plus-security-muted'>{t('Fresh sign-in required; hidden after 30 seconds or leaving the window.', '需重新登录授权；30 秒后或离开窗口自动隐藏。')}</span>
+          </Space>
+        )}
       </div>
     )
   }
@@ -250,21 +322,20 @@ export default function SecuritySettings () {
                     <p className='plus-security-muted'>{t('The Java service is configured by the host administrator.', '天爱 Java 服务地址及共享密钥由服务器管理员配置。')}</p>
                   </div>
                 )}
-                {providers.filter(([id]) => selectedProviders.includes(id) && providerFields[id]).map(([id, en, cn]) => (
-                  <div className='plus-security-subsection' key={id}>
-                    <h4>{t(en, cn)}</h4>
-                    <div className='plus-security-grid'>{providerFields[id].map(renderField)}</div>
+                {providers.filter(([id]) => selectedProviders.includes(id) && providerFields[id]).map(provider => (
+                  <div className='plus-security-subsection' key={provider[0]}>
+                    {providerTitle(provider)}
+                    {renderProvider(provider[0])}
                   </div>
                 ))}
                 <Collapse
-                  ghost items={[{
-                    key: 'other',
-                    label: t('Configure inactive commercial providers', '配置其他未启用的商业平台'),
-                    children: providers.filter(([id]) => !selectedProviders.includes(id) && providerFields[id]).map(([id, en, cn]) => (
-                      <div className='plus-security-subsection' key={id}><h4>{t(en, cn)}</h4><div className='plus-security-grid'>{providerFields[id].map(renderField)}</div></div>
-                    ))
-                  }]}
+                  ghost items={providers.filter(([id]) => !selectedProviders.includes(id) && providerFields[id]).map(provider => ({
+                    key: provider[0],
+                    label: providerTitle(provider),
+                    children: renderProvider(provider[0])
+                  }))} onChange={() => setRevealed(null)}
                 />
+                <p className='plus-security-muted'>{t('Configured means values are present, not that verification succeeded. Host environment secrets remain hidden.', '字段齐全仅表示已填写，不代表验证成功。启动环境中的密钥不通过网页显示。')}</p>
                 <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
                 {captchaTest && (
                   <div className='plus-security-subsection'>

@@ -54,3 +54,12 @@ export function requiresTotpConfirmation (savedPolicy, patch) {
 export function validTotpProof (proof) {
   return typeof proof === 'string' && /^[0-9]{6}$/.test(proof)
 }
+
+// "Complete" means required fields are filled, not that the provider has
+// been tested. Keep optional risk score outside the required-field count.
+export function providerProgress (id, status, patch) {
+  const fields = (providerFields[id] || []).filter(([key]) => key !== 'RECAPTCHA_MIN_SCORE')
+  const total = fields.length
+  const filled = fields.filter(([key]) => Object.hasOwn(patch, key) ? !!patch[key].trim() : !!status?.[key]?.configured).length
+  return { total, filled }
+}

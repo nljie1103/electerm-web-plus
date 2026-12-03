@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest } from './smtp.js'
 import { openSecurityStore } from './store.js'
+import { credentialStatus, savedCommercialCredentials } from './credential-status.js'
 
 // Settings are staged for restart; never mutate the running authentication policy.
 export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv, { testEmail = sendSmtpTest, createCaptchaTest = createLoginMfa } = {}) {
@@ -60,7 +61,8 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     let store
     try {
       store = openSecurityStore(directory)
-      const saved = store.publicSettings()
+      const snapshot = store.read()
+      const saved = store.publicSettings(snapshot)
       const effective = { ...bootstrapEnv, ...saved.settings }
       const policy = {
         CAPTCHA_TYPE: effective.CAPTCHA_TYPE || 'none',
@@ -70,12 +72,30 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         ENABLE_TOTP: ['1', 'true'].includes(effective.ENABLE_TOTP) ? '1' : '0',
         MFA_MODE: effective.MFA_MODE ?? 'all'
       }
-      res.json({ ...saved, policy, hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, policy, credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {
       store?.close()
     }
+  })
+  app.post('/api/plus/security-settings/reveal-provider', auth.requireFreshManagementSession, (req, res) => {
+    if (!req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2 ||
+      !Number.isSafeInteger(body.revision) || body.revision < 0 || typeof body.provider !== 'string') return res.sendStatus(400)
+    let store
+    try {
+      store = openSecurityStore(directory)
+      const saved = store.read()
+      if (saved.revision !== body.revision) return res.sendStatus(409)
+      const credentials = savedCommercialCredentials(body.provider, saved.value)
+      store.recordAudit('provider-secret-reveal', saved.revision)
+      res.set('Cache-Control', 'no-store')
+      res.json({ credentials, revision: saved.revision })
+    } catch (err) {
+      res.sendStatus(err instanceof TypeError ? 400 : 503)
+    } finally { store?.close() }
   })
   app.get('/api/plus/security-settings/audit', auth.requireManagementSession, (req, res) => {
     const before = req.query.before === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.before)

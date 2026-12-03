@@ -8,7 +8,7 @@ import { parseCaptchaTypes } from '../captcha/types.js'
 const recoveryDigest = (secret, code) => createHash('sha256').update(JSON.stringify(['electerm-plus/recovery/v1', secret, code])).digest('hex')
 const validRecoveryCode = code => typeof code === 'string' && code.length === 32 && !/[^a-f0-9]/.test(code)
 
-const auditEvents = new Set(['settings-save', 'settings-restore', 'recovery-generate', 'recovery-use', 'login-success', 'login-failure', 'logout', 'smtp-test-start', 'smtp-test-success', 'smtp-test-failure'])
+const auditEvents = new Set(['settings-save', 'settings-restore', 'recovery-generate', 'recovery-use', 'login-success', 'login-failure', 'logout', 'smtp-test-start', 'smtp-test-success', 'smtp-test-failure', 'provider-secret-reveal'])
 const maxAuditEntries = 10000
 const aad = Buffer.from('electerm-web-plus/security-settings/v1')
 const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_API_KEY'])
@@ -120,8 +120,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
       const row = get.get()
       return row ? { revision: row.revision, value: decrypt(row.data) } : { revision: 0, value: {} }
     }
-    function publicSettings () {
-      const { revision, value } = read()
+    function publicSettings ({ revision, value } = read()) {
       const settings = {}
       const configuredSecrets = {}
       for (const [field, v] of Object.entries(value)) {
