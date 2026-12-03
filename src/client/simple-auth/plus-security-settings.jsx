@@ -18,6 +18,7 @@ export default function SecuritySettings () {
   const [data, setData] = useState(null)
   const [patch, setPatch] = useState({})
   const [totpProof, setTotpProof] = useState('')
+  const [recoveryCodes, setRecoveryCodes] = useState([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
@@ -58,12 +59,14 @@ export default function SecuritySettings () {
   const show = () => {
     setOpen(true)
     setData(null)
+    setRecoveryCodes([])
     clearDraft()
     run(load)
   }
   const close = () => {
     if (pending.current) return
     clearDraft()
+    setRecoveryCodes([])
     setData(null)
     setMessage(null)
     setOpen(false)
@@ -80,6 +83,7 @@ export default function SecuritySettings () {
     }
   }
   const write = restore => run(async () => {
+    setRecoveryCodes([])
     let response
     try {
       response = await request(restore ? url + '/restore' : url, restore ? 'POST' : 'PUT', restore ? { revision: data.revision } : { revision: data.revision, patch, ...(totpProof ? { totpProof } : {}) })
@@ -101,9 +105,21 @@ export default function SecuritySettings () {
     await load()
     setMessage({ type: 'success', text: t('Saved. Restart the server to apply changes.', '已保存，重启服务后生效。') })
   })
+  const generateRecovery = () => run(async () => {
+    if (!window.confirm(t('Replace all recovery codes? Existing codes stop working.', '生成新恢复码？现有恢复码将立即失效。'))) return
+    setRecoveryCodes([])
+    const response = await request(url + '/recovery-codes', 'POST', { revision: data.revision })
+    if (!response.ok) {
+      setMessage({ type: 'error', text: t('Requires active TOTP, no pending restart, and fresh sign-in.', '需要已生效的 TOTP、无待重启配置及重新登录。') })
+      return
+    }
+    setRecoveryCodes((await response.json()).codes)
+    await load()
+  })
   const relogin = () => run(async () => {
     if (!window.confirm(t('Sign out and discard unsaved changes? Open terminal sessions may close.', '退出并丢弃未保存修改？当前终端会话可能关闭。'))) return
     clearDraft()
+    setRecoveryCodes([])
     const response = await request(window.et.url('/api/logout'), 'POST', {})
     if (!response.ok) throw new Error('logout')
     window.location.reload()
@@ -131,6 +147,11 @@ export default function SecuritySettings () {
               {enrollmentUri && <QRCode value={enrollmentUri} />}
               {(Object.hasOwn(patch, 'TOTP_SECRET') || patch.ENABLE_TOTP === '1') && (
                 <Input aria-label='TOTP proof' autoComplete='one-time-code' inputMode='numeric' maxLength={6} value={totpProof} disabled={busy} onChange={e => setTotpProof(e.target.value)} placeholder={t('Current six-digit code from the new authenticator', '新身份验证器的当前六位验证码')} />
+              )}
+              <div>{t('Unused recovery codes', '未使用恢复码')}: {data.recoveryCount}</div>
+              <Button disabled={busy || data.restartRequired} onClick={generateRecovery}>{t('Generate / replace recovery codes', '生成 / 替换恢复码')}</Button>
+              {recoveryCodes.length > 0 && (
+                <Alert type='warning' message={t('Copy these codes now; they are shown only once. Each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />
               )}
               {fields.map(([key, kind]) => {
                 const enabled = Object.hasOwn(patch, key)

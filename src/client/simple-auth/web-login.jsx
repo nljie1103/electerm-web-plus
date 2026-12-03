@@ -213,9 +213,9 @@ export default auto(function Login ({ store }) {
                   <Input aria-label={t.emailCode} placeholder={t.emailCode} value={emailCode} inputMode='numeric' autoComplete='one-time-code' maxLength={6} onChange={e => setEmailCode(e.target.value)} onPressEnter={handleSubmit} />
                 )}
                 {pending.totp && (
-                  <Input aria-label={t.totpCode} placeholder={t.totpCode} value={totpCode} inputMode='numeric' autoComplete='one-time-code' maxLength={6} onChange={e => setTotpCode(e.target.value)} onPressEnter={handleSubmit} />
+                  <Input aria-label={t.totpCode} placeholder={pending.recovery ? (lang === 'zh' ? '六位验证码或恢复码' : 'Authenticator or recovery code') : t.totpCode} value={totpCode} inputMode={pending.recovery ? 'text' : 'numeric'} autoComplete='one-time-code' maxLength={pending.recovery ? 32 : 6} onChange={e => setTotpCode(e.target.value)} onPressEnter={handleSubmit} />
                 )}
-                <Button type='primary' block disabled={logining || fetchingUser || (pending.email && !/^\d{6}$/.test(emailCode)) || (pending.totp && !/^\d{6}$/.test(totpCode))} onClick={handleSubmit}>{t.signIn}</Button>
+                <Button type='primary' block disabled={logining || fetchingUser || (pending.email && !/^\d{6}$/.test(emailCode)) || (pending.totp && !(totpCode.length === 6 && !/[^0-9]/.test(totpCode)) && !(pending.recovery && totpCode.length === 32 && !/[^a-f0-9]/.test(totpCode)))} onClick={handleSubmit}>{t.signIn}</Button>
                 <Button type='link' disabled={logining} onClick={restart}>{t.backToLogin}</Button>
               </div>
               )

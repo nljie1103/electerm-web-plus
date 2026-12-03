@@ -1,7 +1,10 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, lstatSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+
+const recoveryDigest = (secret, code) => createHash('sha256').update(JSON.stringify(['electerm-plus/recovery/v1', secret, code])).digest('hex')
+const validRecoveryCode = code => typeof code === 'string' && code.length === 32 && !/[^a-f0-9]/.test(code)
 
 const aad = Buffer.from('electerm-web-plus/security-settings/v1')
 const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY'])
@@ -58,11 +61,15 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
   privatePath(dbPath)
   const db = new DatabaseSync(dbPath)
   try {
-    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS security_previous (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL)')
+    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS security_previous (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS recovery_codes (digest TEXT PRIMARY KEY)')
     const get = db.prepare('SELECT revision,data FROM security_settings WHERE id=1')
     const put = db.prepare('INSERT INTO security_settings(id,revision,data) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
     const previous = db.prepare('SELECT revision,data FROM security_previous WHERE id=1')
     const putPrevious = db.prepare('INSERT INTO security_previous(id,revision,data) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
+    const clearRecovery = db.prepare('DELETE FROM recovery_codes')
+    const addRecovery = db.prepare('INSERT INTO recovery_codes VALUES (?)')
+    const consumeRecovery = db.prepare('DELETE FROM recovery_codes WHERE digest=?')
+    const countRecovery = db.prepare('SELECT COUNT(*) AS count FROM recovery_codes')
     const encrypt = value => {
       const nonce = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', key, nonce)
@@ -105,6 +112,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
         const next = restore ? decrypt(prior.data) : { ...value, ...patch }
         validate(next)
         if (validateEffective) validateEffective(Object.freeze(next), Object.freeze(value))
+        if (value.TOTP_SECRET !== next.TOTP_SECRET || value.ENABLE_TOTP !== next.ENABLE_TOTP) clearRecovery.run()
         putPrevious.run(revision, encrypt(value))
         put.run(revision + 1, encrypt(next))
         db.exec('COMMIT')
@@ -114,9 +122,28 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
         throw err
       }
     }
+    function generateRecoveryCodes (expectedRevision, secret) {
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof secret !== 'string' || !secret) throw new TypeError('Invalid recovery configuration')
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if (read().revision !== expectedRevision) throw Object.assign(new Error('Settings revision conflict'), { code: 'PLUS_REVISION_CONFLICT' })
+        const codes = Array.from({ length: 10 }, () => randomBytes(16).toString('hex'))
+        clearRecovery.run()
+        for (const code of codes) addRecovery.run(recoveryDigest(secret, code))
+        db.exec('COMMIT')
+        return codes
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+    }
+    function consumeRecoveryCode (secret, code) {
+      if (typeof secret !== 'string' || !secret || !validRecoveryCode(code)) return false
+      return consumeRecovery.run(recoveryDigest(secret, code)).changes === 1
+    }
     // Authenticate existing data before allowing callers to proceed.
     read()
-    return Object.freeze({ read, publicSettings, hasPrevious: () => !!previous.get(), save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
+    return Object.freeze({ read, publicSettings, hasPrevious: () => !!previous.get(), generateRecoveryCodes, consumeRecoveryCode, recoveryCount: () => countRecovery.get().count, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
   } catch (err) {
     db.close()
     throw err

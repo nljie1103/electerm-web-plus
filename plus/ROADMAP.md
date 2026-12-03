@@ -179,3 +179,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   their explicit recovery semantics. API tests exercise missing proof and
   successful enrollment; focused 54/54, JSX transform and lint passed.
   Browser scan/interaction and recovery codes still need validation/development.
+
+- Added single-user TOTP recovery codes: fresh full sign-in required to
+  generate ten 128-bit codes for the running configuration, no pending
+  restart permitted. Only domain-separated hashes are stored, one-time
+  use is an atomic delete, and changing/restoring TOTP settings invalidates
+  the set. Codes replace TOTP only, not password, CAPTCHA or email. UI shows
+  codes once and accepts them at login; GET exposes unused count only.
+  HTTP/SQLite integration test verifies replay rejection, email factor,
+  one-time display, revocation and restore behavior. Focused 55/55 passed;
+  changed-file lint passed. Browser and production build not yet validated.

@@ -38,7 +38,7 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const data = await response.json()
-    assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, hasPrevious: true, runningRevision: 0, restartRequired: true })
+    assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, hasPrevious: true, recoveryCount: 0, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
     const put = (revision, patch, origin = base, totpProof) => fetch(path, {
       method: 'PUT',

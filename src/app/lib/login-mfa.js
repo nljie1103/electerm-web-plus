@@ -31,7 +31,7 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider } = {}) {
+export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, consumeRecoveryCode } = {}) {
   const type = env.CAPTCHA_TYPE || 'none'
   if (!['none', 'image', 'slider', 'tencent', 'geetest'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
   const email = flag(env.ENABLE_EMAIL_2FA)
@@ -160,7 +160,7 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
         return
       }
     }
-    res.status(202).json({ challengeId: id, email, totp })
+    res.status(202).json({ challengeId: id, email, totp, recovery: totp && typeof consumeRecoveryCode === 'function' })
   }
   function verify (req, now) {
     const id = req.body?.challengeId
@@ -178,12 +178,19 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (email && !equal(entry.code, req.body?.emailCode)) return false
     if (totp) {
       const code = req.body?.totpCode
-      if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return false
-      const delta = authenticator.validate({ token: code, timestamp: now, window: 1 })
-      if (delta === null) return false
-      const step = Math.floor(now / 30000) + delta
-      if (step <= lastTotpStep) return false
-      lastTotpStep = step
+      if (typeof code !== 'string') return false
+      if (code.length === 32 && !/[^a-f0-9]/.test(code) && typeof consumeRecoveryCode === 'function') {
+        try {
+          if (consumeRecoveryCode(code) !== true) return false
+        } catch { return false }
+      } else {
+        if (code.length !== 6 || /[^0-9]/.test(code)) return false
+        const delta = authenticator.validate({ token: code, timestamp: now, window: 1 })
+        if (delta === null) return false
+        const step = Math.floor(now / 30000) + delta
+        if (step <= lastTotpStep) return false
+        lastTotpStep = step
+      }
     }
     verificationFailures--
     pending.delete(id)

@@ -10,7 +10,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     try {
       store = openSecurityStore(directory)
       const saved = store.publicSettings()
-      res.json({ ...saved, hasPrevious: store.hasPrevious(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -47,6 +47,22 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   }
+  app.post('/api/plus/security-settings/recovery-codes', auth.requireFreshManagementSession, (req, res) => {
+    if (!req.is('application/json')) return res.sendStatus(415)
+    if (!['1', 'true'].includes(env.ENABLE_TOTP) || !env.TOTP_SECRET) return res.sendStatus(409)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || body.revision !== runningRevision) return res.sendStatus(409)
+    let store
+    try {
+      store = openSecurityStore(directory)
+      const codes = store.generateRecoveryCodes(runningRevision, env.TOTP_SECRET)
+      res.json({ codes })
+    } catch (err) {
+      res.sendStatus(err.code === 'PLUS_REVISION_CONFLICT' ? 409 : 503)
+    } finally {
+      store?.close()
+    }
+  })
   app.put('/api/plus/security-settings', auth.requireFreshManagementSession, (req, res) => write(req, res))
   app.post('/api/plus/security-settings/restore', auth.requireFreshManagementSession, (req, res) => write(req, res, true))
 }

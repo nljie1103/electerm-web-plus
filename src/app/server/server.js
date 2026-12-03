@@ -1,5 +1,6 @@
 import express from 'express'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
+import { openSecurityStore } from '../../../plus/security/store.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
@@ -27,7 +28,21 @@ export async function createApp () {
 
   const bootstrapEnv = { ...process.env }
   const runningRevision = loadSecuritySettings(process.env)
-  const auth = createBrowserAuth(process.env, basePath)
+  const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
+  const recoverySecret = process.env.TOTP_SECRET
+  const auth = createBrowserAuth(process.env, basePath, {
+    mfaOptions: recoveryDirectory
+      ? {
+          consumeRecoveryCode: code => {
+            let store
+            try {
+              store = openSecurityStore(recoveryDirectory)
+              return store.consumeRecoveryCode(recoverySecret, code)
+            } catch { return false } finally { store?.close() }
+          }
+        }
+      : undefined
+  })
   const app = express()
   // optional BASE_PATH sub-path, see ./base-path.js
   app.use(stripBasePath())
