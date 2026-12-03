@@ -219,22 +219,28 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         : tianaiAll
           ? tianaiTypes.map(subtype => ({ provider, key: 'tianai:' + subtype, subtype }))
           : [{ provider, key: provider, subtype: tianaiTypes[randomInt(tianaiTypes.length)] }])
+      // The browser gets a lightweight Tianai waiting descriptor. The
+      // authenticated settings test and legacy API keep eager generation.
+      const independent = !!browserKey && (requirements.length > 1 || types.includes('tianai'))
       for (const requirement of requirements) {
+        if (browserKey && requirement.provider === 'tianai') {
+          parts.push({ type: 'tianai', id: token(), deferred: true, ...(requirement.key !== 'tianai' ? { answerKey: requirement.key, subtype: requirement.subtype } : {}) })
+          continue
+        }
         const { part, answer } = await generatePart(requirement, id, requirements.length === 1 ? id : id + '-' + requirement.key)
         generatedAt.set(requirement.key, Date.now())
         answers[requirement.key] = answer
         parts.push(part)
       }
-      const independent = !!browserKey && requirements.length > 1
       const idle = !!browserKey && idleCloud && !independent
       const lifetime = independent || idle ? idleLifetime : 2 * minute
       const created = Date.now()
       const deadlines = new Map()
       for (const [index, requirement] of requirements.entries()) {
-        if (independent && !cloudTypes.has(requirement.provider)) deadlines.set(requirement.key, generatedAt.get(requirement.key) + 2 * minute)
+        if (independent && !parts[index].deferred && !cloudTypes.has(requirement.provider)) deadlines.set(requirement.key, generatedAt.get(requirement.key) + 2 * minute)
         if ((independent || idle) && cloudTypes.has(requirement.provider)) parts[index].waiting = true
       }
-      const publicData = requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts }
+      const publicData = requirements.length === 1 && !independent ? parts[0] : { type: 'multiple', id, challenges: parts }
       const entry = { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, independent, deadlines, failed: new Set(), expires: created + lifetime }
       captchas.set(id, entry)
       res.json(browserKey ? { ...publicData, expiresInMs: lifetime, verifiedParts: [], ...(idle ? { waiting: true } : {}), ...partState(entry, created) } : publicData)
@@ -276,7 +282,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (typeof id !== 'string' || typeof key !== 'string') return { status: 400 }
     const entry = captchas.get(id)
     if (!bound(entry, req, now)) {
-      if ((type === 'multiple' && typeof req.body?.partId === 'string' && !entry) || (entry?.independent && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin)) return { status: 410 }
+      if (((type === 'multiple' || types.includes('tianai')) && typeof req.body?.partId === 'string' && !entry) || (entry?.independent && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin)) return { status: 410 }
       if (idleCloud && req.body?.waiting === true && /^[a-f0-9]{64}$/.test(id) &&
         (!entry || (entry.idle && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin))) {
         return { status: 410 }
@@ -289,7 +295,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (entry.verifying || entry.retrying) return { status: 409 }
     if (entry.failed.has(key)) return { status: entry.independent ? 422 : 409 }
     const widget = entry.independent ? entry.publicData.challenges[entry.requirements.indexOf(part)] : null
-    if (widget && req.body?.partId !== widget.id) return { status: 409 }
+    if (widget && (widget.deferred || req.body?.partId !== widget.id)) return { status: 409 }
     if (entry.idle) {
       entry.idle = false
       entry.expires = now + 2 * minute
@@ -332,6 +338,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     expireParts(entry, now)
     // A staged batch can only be consumed with the secret receipt, not the
     // public challenge ID or a client-reported success flag.
+    if (entry.publicData.challenges?.some(p => p.deferred)) return false
     if (entry.verified || entry.failed.size || req.body?.captchaReceipt !== undefined) {
       if (!entry.receipt || !equal(entry.receipt, req.body?.captchaReceipt)) return false
       captchas.delete(id)

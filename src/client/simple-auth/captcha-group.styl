@@ -175,3 +175,33 @@
 // contents or the vendor's challenge overlay appended elsewhere.
 .login-page[data-theme='dark'] .plus-native-hcaptcha .plus-native-captcha-widget iframe
   clip-path inset(1px round 3px)
+
+.plus-tianai-waiting
+  display flex
+  align-items center
+  gap 12px
+  width 100%
+  max-width 330px
+  min-height 64px
+  padding 12px
+  box-sizing border-box
+  border 1px solid var(--border, rgba(127,127,127,.35))
+  border-radius 6px
+  background var(--main-light)
+  color var(--text)
+  cursor pointer
+  text-align left
+  &:hover:not(:disabled), &:focus-visible
+    border-color var(--primary)
+  &:disabled
+    cursor default
+    opacity .75
+  .plus-tianai-waiting-icon
+    font-size 22px
+    color var(--primary)
+  .plus-tianai-waiting-text
+    flex 1
+    font-size 14px
+  small
+    font-size 10px
+    opacity .7

@@ -227,3 +227,35 @@ test('automatic Turnstile success and local expiry do not expire other waiting w
     assert.equal(await mfa.verifyCaptcha(req({ captchaId: c.id, captchaReceipt: end.receipt }), now), true)
   } finally { Date.now = realNow }
 })
+
+test('Tianai all-required waiting parts start independently after long idle', async () => {
+  const generated = []
+  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'tianai,recaptcha', TIANAI_TYPE: 'SLIDER,ROTATE', TIANAI_MODE: 'all' }, {
+    tianaiProvider: { generate: async subtype => { generated.push(subtype); return { id: subtype, data: { type: subtype } } }, verify: async () => true },
+    cloudProviders: { recaptcha: { publicConfig: {}, verify: async () => true } }
+  })
+  const realNow = Date.now
+  let now = realNow()
+  Date.now = () => now
+  try {
+    let data
+    const get = async (body = {}) => {
+      await mfa.challenge(req(body), { json: v => { data = v } }, 'fixture-browser')
+      return data
+    }
+    const c = await get()
+    assert.equal(c.challenges.filter(p => p.deferred).length, 2)
+    assert.deepEqual(generated, [])
+    now += 600000
+    assert.equal((await get()).id, c.id)
+    const started = await get({ captchaId: c.id, retryPart: 'tianai:SLIDER' })
+    assert.deepEqual(generated, ['SLIDER'])
+    assert.equal(started.partExpiresInMs['tianai:SLIDER'], 120000)
+    assert.equal(started.partExpiresInMs['tianai:ROTATE'], undefined)
+    const passed = await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'tianai:SLIDER', partId: started.part.id, proof: {} }), now)
+    assert.equal(passed.status, 200)
+    const rotate = await get({ captchaId: c.id, retryPart: 'tianai:ROTATE' })
+    assert.deepEqual(rotate.verifiedParts, ['tianai:SLIDER'])
+    assert.deepEqual(generated, ['SLIDER', 'ROTATE'])
+  } finally { Date.now = realNow }
+})

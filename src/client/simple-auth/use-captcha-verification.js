@@ -60,7 +60,7 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
   useEffect(() => {
     const instance = active.current
     if (!id || !instance || instance.id !== id || instance.disposed || instance.failed || instance.pending || instance.retrying || instance.receipt) return
-    const part = captchaParts(challenge).map(p => instance.replacements[answerKey(p)] || p).find(part => !instance.failedParts.includes(answerKey(part)) && !instance.verified.includes(answerKey(part)) && (part.type === 'image' ? typeof answers.image === 'string' && answers.image.length > 0 : partComplete(part, answers)))
+    const part = captchaParts(challenge).map(p => instance.replacements[answerKey(p)] || p).find(part => !part.deferred && !instance.failedParts.includes(answerKey(part)) && !instance.verified.includes(answerKey(part)) && (part.type === 'image' ? typeof answers.image === 'string' && answers.image.length > 0 : partComplete(part, answers)))
     if (!part) return
     const key = answerKey(part)
     const wasWaiting = instance.waiting
@@ -143,8 +143,9 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
   }
   const retryPart = async key => {
     const instance = active.current
+    const part = captchaParts(challenge).map(p => instance?.replacements[answerKey(p)] || p).find(p => answerKey(p) === key)
     if (!instance || instance.disposed || instance.failed || instance.pending || instance.retrying ||
-      !instance.failedParts.includes(key) || instance.verified.includes(key) || Date.now() < instance.retryAt) return
+      (!part?.deferred && !instance.failedParts.includes(key)) || instance.verified.includes(key) || Date.now() < instance.retryAt) return
     instance.retrying = key
     setProgress({ ...instance })
     try {
@@ -174,7 +175,10 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
         }, deadline - Date.now())
         return
       }
-      if (!response.ok) return
+      if (!response.ok) {
+        instance.failedParts = [...new Set([...instance.failedParts, key])]
+        return
+      }
       const result = await response.json()
       if (instance.disposed || answerKey(result.part || {}) !== key || typeof result.part.id !== 'string') return
       callbacks.current.setAnswers(prev => { const next = { ...prev }; delete next[key]; return next })
@@ -184,7 +188,9 @@ export default function useCaptchaVerification (challenge, answers, setAnswers, 
       delete nextErrors[key]
       instance.partErrors = nextErrors
       syncParts(instance, result)
-    } catch { /* keep this part retryable */ } finally {
+    } catch {
+      instance.failedParts = [...new Set([...instance.failedParts, key])]
+    } finally {
       if (!instance.disposed) {
         instance.retrying = null
         setProgress({ ...instance })
