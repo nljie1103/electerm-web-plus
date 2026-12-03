@@ -1,6 +1,7 @@
 import { Button, Input } from 'antd'
 import AltchaCaptcha from './altcha-captcha.jsx'
 import CloudCaptcha from './cloud-captcha.jsx'
+import { providers } from './security-form-fields.js'
 
 export function captchaParts (challenge) {
   if (!challenge || challenge.type === 'none') return []
@@ -30,16 +31,7 @@ const tianaiNames = {
   WORD_IMAGE_CLICK: ['Word click', '文字点选'],
   POW: ['Proof of work', '工作量证明']
 }
-const names = {
-  image: ['Character CAPTCHA', '字符验证码'],
-  altcha: ['ALTCHA', 'ALTCHA 工作量证明'],
-  hcaptcha: ['hCaptcha', 'hCaptcha'],
-  recaptcha: ['Google reCAPTCHA', 'Google reCAPTCHA'],
-  tianai: ['Tianai', '天爱'],
-  tencent: ['Tencent', '腾讯'],
-  geetest: ['GeeTest', '极验'],
-  turnstile: ['Cloudflare Turnstile', 'Cloudflare Turnstile']
-}
+const names = Object.fromEntries(providers.map(([id, en, cn]) => [id, [en, cn]]))
 
 export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels }) {
   const parts = captchaParts(challenge)

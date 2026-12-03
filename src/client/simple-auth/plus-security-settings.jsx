@@ -1,23 +1,16 @@
 import { useState, useRef, useEffect } from 'react'
-import { Alert, Button, Checkbox, Input, QRCode, Radio, Select, Space } from 'antd'
+import { Alert, Button, Checkbox, Collapse, Input, QRCode, Radio, Select, Space, Tag, Switch } from 'antd'
 import { Secret, TOTP } from 'otpauth'
 import './plus-security-settings.styl'
 import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
-const fields = [
-  ['SMTP_HOST'], ['SMTP_PORT'], ['SMTP_USER'], ['SMTP_PASS', 'secret'],
-  ['SMTP_FROM'], ['AUTH_EMAIL'],
-  ['TOTP_SECRET', 'secret'],
-  ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
-  ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret'],
-  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME'], ['HCAPTCHA_SITE_KEY'], ['HCAPTCHA_SECRET_KEY', 'secret'],
-  ['RECAPTCHA_PROJECT_ID'], ['RECAPTCHA_SITE_KEY'], ['RECAPTCHA_API_KEY', 'secret'], ['RECAPTCHA_HOSTNAME'], ['RECAPTCHA_MIN_SCORE']
-]
+import { providers, providerFields, emailFields, requiresTotpConfirmation, validTotpProof } from './security-form-fields.js'
 
 export default function SecuritySettings () {
   const [data, setData] = useState(null)
   const [patch, setPatch] = useState({})
   const [totpProof, setTotpProof] = useState('')
+  const [showManualSecret, setShowManualSecret] = useState(false)
   const [recoveryCodes, setRecoveryCodes] = useState([])
   const [auditEntries, setAuditEntries] = useState(null)
   const [captchaTest, setCaptchaTest] = useState(null)
@@ -26,7 +19,7 @@ export default function SecuritySettings () {
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
   const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof({}) }
-  const clearDraft = () => { setPatch({}); setTotpProof(''); clearCaptchaTest() }
+  const clearDraft = () => { setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
     try {
@@ -72,17 +65,58 @@ export default function SecuritySettings () {
   const invalidTianai = !selectedTianai.length
   const bothFactors = policy.ENABLE_EMAIL_2FA === '1' && policy.ENABLE_TOTP === '1'
 
-  const edit = (key, kind, enabled) => {
-    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (Array.isArray(kind) ? kind[0] : ''))
-    else {
-      setPatch(previous => {
-        const next = { ...previous }
-        delete next[key]
-        return next
-      })
-    }
+  const needsTotpProof = requiresTotpConfirmation(data?.policy, patch)
+  const dirty = Object.keys(patch).length > 0
+  const canSave = !!data && dirty && !busy && (!selectedProviders.includes('tianai') || !invalidTianai) &&
+    (!needsTotpProof || (validTotpProof(totpProof) && (!Object.hasOwn(patch, 'TOTP_SECRET') || !!enrollmentUri)))
+  const resetField = key => setPatch(previous => {
+    const next = { ...previous }
+    delete next[key]
+    return next
+  })
+  const renderField = ([key, en, cn, example, secret]) => {
+    const edited = Object.hasOwn(patch, key)
+    const stored = secret ? data.configuredSecrets[key] : Object.hasOwn(data.settings, key)
+    const label = t(en, cn)
+    const InputComponent = secret ? Input.Password : Input
+    return (
+      <div key={key} className='plus-security-field'>
+        <label className='plus-security-label' htmlFor={'plus-' + key}>{label}</label>
+        <InputComponent
+          id={'plus-' + key} aria-label={label} disabled={busy} maxLength={4096}
+          autoComplete={secret ? 'new-password' : 'off'} value={edited ? patch[key] : (secret ? '' : data.settings[key] ?? '')}
+          placeholder={secret && stored ? t('Configured; enter a new value to replace', '已保存，输入新密钥即可替换') : t('Enter ' + en + (example ? ' (' + example + ')' : ''), '请输入' + cn + (example ? '（' + example + '）' : ''))}
+          onChange={e => {
+            if (secret && !e.target.value) resetField(key)
+            else update(key, e.target.value)
+          }}
+        />
+        <div className='plus-security-field-meta'>
+          <span>{edited ? t('Unsaved change', '待保存') : stored ? t('Saved', '已保存') : t('No saved override; startup configuration may apply', '未保存，可能使用启动环境配置')}</span>
+          {edited && <Button type='link' size='small' disabled={busy} onClick={() => resetField(key)}>{t('Undo', '撤销修改')}</Button>}
+          {secret && stored && !edited && (
+            <Button
+              type='link' size='small' danger disabled={busy} onClick={() => {
+                if (window.confirm(t('Clear this saved secret on save?', '保存时清除此密钥？启用的服务可能无法使用。'))) update(key, '')
+              }}
+            >{t('Clear', '清除密钥')}
+            </Button>
+          )}
+        </div>
+      </div>
+    )
   }
   const write = restore => run(async () => {
+    if (!restore && (!data || !dirty || (needsTotpProof && !validTotpProof(totpProof)))) return
+    // Keep server-side verification mandatory. When a new local QR secret is
+    // present, catch obvious typing errors before consuming fresh authorization.
+    if (!restore && needsTotpProof && enrollmentUri) {
+      const authenticator = new TOTP({ secret: Secret.fromBase32(patch.TOTP_SECRET.toUpperCase()), algorithm: 'SHA1', digits: 6, period: 30 })
+      if (authenticator.validate({ token: totpProof, window: 1 }) === null) {
+        setMessage({ type: 'error', text: t('The code does not match. Enter the current six-digit code and try again.', '验证码不匹配，请输入身份验证器当前的六位验证码后重试。') })
+        return
+      }
+    }
     setRecoveryCodes([])
     let response
     try {
@@ -167,36 +201,28 @@ export default function SecuritySettings () {
   return (
     <div className='setting-tabs-login-security'>
       <div className='setting-row plus-security-native-content'>
-        <Space direction='vertical' size='middle' style={{ width: '100%' }}>
-          <Alert type='warning' showIcon message={t('Sign in again before saving. Each full sign-in permits one change for two minutes. Changes require a server restart. Keep host recovery access; external provider delivery is not verified.', '保存前需重新登录，每次完整登录仅授权一次修改、两分钟内有效。配置重启后生效。请保留主机恢复权限；外部服务尚未验证。')} />
-          {message && <Alert type={message.type} showIcon message={message.text} />}
+        <div className='plus-security-page'>
+          <div className='plus-security-header'>
+            <div>
+              <h2>{t('Login security', '登录安全')}</h2>
+              <div className='plus-security-muted'>{t('Manage login verification and account protection.', '管理登录验证方式与账户安全保护。')}</div>
+            </div>
+            <Space wrap>
+              {data && <Tag color={data.restartRequired ? 'orange' : 'green'}>{data.restartRequired ? t('Restart required', '等待重启') : t('Settings active', '配置已生效')}</Tag>}
+              <Button disabled={busy} onClick={() => { clearDraft(); run(load) }}>{t('Reload', '刷新')}</Button>
+            </Space>
+          </div>
+          <Alert type='warning' showIcon message={t('Changes take effect after restart.', '配置保存后需要重启服务才会生效。')} description={t('A complete sign-in authorizes one sensitive action for two minutes. Keep host recovery access; real external credentials require testing.', '每次完整登录仅授权一次敏感操作，两分钟内有效。请保留主机恢复权限，商业验证码需实际测试。')} />
           {busy && !data && <div role='status'>{t('Loading security settings…', '正在加载安全设置…')}</div>}
           {data && (
             <>
-              <div>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</div>
-              {data.restartRequired && <Alert type='info' message={t('Restart required', '等待重启')} />}
-              <h3 className='pd1b'>{t('Authenticator and recovery codes', '身份验证器与恢复码')}</h3>
-              <Button
-                disabled={busy} onClick={() => {
-                  setTotpProof('')
-                  setPatch(previous => ({ ...previous, ENABLE_TOTP: '1', TOTP_SECRET: new Secret({ size: 20 }).base32 }))
-                }}
-              >{t('Generate authenticator enrollment', '生成身份验证器绑定')}
-              </Button>
-              {enrollmentUri && <QRCode value={enrollmentUri} />}
-              {(Object.hasOwn(patch, 'TOTP_SECRET') || patch.ENABLE_TOTP === '1') && (
-                <Input aria-label='TOTP proof' autoComplete='one-time-code' inputMode='numeric' maxLength={6} value={totpProof} disabled={busy} onChange={e => setTotpProof(e.target.value)} placeholder={t('Current six-digit code from the new authenticator', '新身份验证器的当前六位验证码')} />
-              )}
-              <div>{t('Unused recovery codes', '未使用恢复码')}: {data.recoveryCount}</div>
-              <Button disabled={busy || data.restartRequired} onClick={generateRecovery}>{t('Generate / replace recovery codes', '生成 / 替换恢复码')}</Button>
-              {recoveryCodes.length > 0 && (
-                <Alert type='warning' message={t('Copy these codes now; they are shown only once. Each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />
-              )}
-              <div className='pd2b' style={{ width: '100%' }}>
-                <h3 className='pd1b'>{t('Verification policy', '验证策略')}</h3>
-                <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Human verification', '人机验证码')}</h3><Tag>{selectedProviders.length ? t(selectedProviders.length + ' selected', '已选择 ' + selectedProviders.length + ' 种') : t('Off', '未启用')}</Tag></div>
+                <p className='plus-security-muted'>{t('All selected providers must pass. No selection disables CAPTCHA.', '支持多选，所选平台必须全部通过；不选择则关闭验证码。')}</p>
                 <Select
-                  mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].map(value => ({ value, label: value === 'image' ? t('Character CAPTCHA', '字符验证码') : value }))} onChange={values => {
+                  mode='multiple' aria-label={t('CAPTCHA providers', '验证码平台')} disabled={busy} style={{ width: '100%' }} value={selectedProviders}
+                  placeholder={t('Select CAPTCHA providers', '请选择验证码平台')}
+                  options={providers.map(([value, en, cn]) => ({ value, label: t(en, cn) }))} onChange={values => {
                     setPatch(previous => {
                       const next = { ...previous, CAPTCHA_TYPE: values.join(',') || 'none' }
                       if (!values.includes('tianai') && next.TIANAI_TYPE === '') delete next.TIANAI_TYPE
@@ -205,8 +231,8 @@ export default function SecuritySettings () {
                   }}
                 />
                 {selectedProviders.includes('tianai') && (
-                  <Space direction='vertical' style={{ width: '100%', padding: 12 }}>
-                    <div>{t('Tianai challenge types', '天爱验证码类型')}</div>
+                  <div className='plus-security-subsection'>
+                    <h4>{t('Tianai challenge types', '天爱验证码类型')}</h4>
                     <Checkbox.Group
                       disabled={busy} value={selectedTianai} options={[
                         { value: 'SLIDER', label: t('Slider puzzle', '滑块拼图') },
@@ -221,67 +247,134 @@ export default function SecuritySettings () {
                       <Radio value='random'>{t('Random one', '随机一种')}</Radio>
                       <Radio value='all'>{t('All selected', '全部通过')}</Radio>
                     </Radio.Group>
-                  </Space>
-                )}
-                <div>{t('Second-factor methods', '二次身份验证方式')}</div>
-                <Checkbox checked={policy.ENABLE_EMAIL_2FA === '1'} disabled={busy} onChange={e => update('ENABLE_EMAIL_2FA', e.target.checked ? '1' : '0')}>{t('Email', '邮箱验证')}</Checkbox>
-                <Checkbox checked={policy.ENABLE_TOTP === '1'} disabled={busy} onChange={e => update('ENABLE_TOTP', e.target.checked ? '1' : '0')}>{t('Authenticator', '身份验证器')}</Checkbox>
-                {bothFactors && (
-                  <Radio.Group disabled={busy} value={policy.MFA_MODE || 'all'} onChange={e => update('MFA_MODE', e.target.value)}>
-                    <Radio value='all'>{t('Require both', '两种都要通过')}</Radio>
-                    <Radio value='any'>{t('User chooses either', '任选一种通过')}</Radio>
-                  </Radio.Group>
-                )}
-                {bothFactors && policy.MFA_MODE === 'any' && <Alert type='warning' message={t('Either factor can grant access after password and CAPTCHA. The weaker factor determines security.', '任选模式下，通过密码和验证码后，任一二次验证即可登录，安全性取决于较弱的方式。')} />}
-              </div>
-              <h3 className='pd1b'>{t('Provider and email configuration', '提供商与邮箱配置')}</h3>
-              {fields.map(([key, kind]) => {
-                const enabled = Object.hasOwn(patch, key)
-                const secret = kind === 'secret'
-                const stored = secret ? data.configuredSecrets[key] : Object.hasOwn(data.settings, key)
-                return (
-                  <div key={key} className='pd2b plus-security-field'>
-                    <Checkbox checked={enabled} disabled={busy} onChange={e => edit(key, kind, e.target.checked)}>{key}</Checkbox>
-                    {!enabled
-                      ? <span>{stored ? (secret ? t('Configured (hidden)', '已配置（隐藏）') : String(data.settings[key])) : t('No saved override', '无持久化覆盖值')}</span>
-                      : Array.isArray(kind)
-                        ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
-                        : secret
-                          ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
-                          : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
+                    <p className='plus-security-muted'>{t('The Java service is configured by the host administrator.', '天爱 Java 服务地址及共享密钥由服务器管理员配置。')}</p>
                   </div>
-                )
-              })}
+                )}
+                {providers.filter(([id]) => selectedProviders.includes(id) && providerFields[id]).map(([id, en, cn]) => (
+                  <div className='plus-security-subsection' key={id}>
+                    <h4>{t(en, cn)}</h4>
+                    <div className='plus-security-grid'>{providerFields[id].map(renderField)}</div>
+                  </div>
+                ))}
+                <Collapse
+                  ghost items={[{
+                    key: 'other',
+                    label: t('Configure inactive commercial providers', '配置其他未启用的商业平台'),
+                    children: providers.filter(([id]) => !selectedProviders.includes(id) && providerFields[id]).map(([id, en, cn]) => (
+                      <div className='plus-security-subsection' key={id}><h4>{t(en, cn)}</h4><div className='plus-security-grid'>{providerFields[id].map(renderField)}</div></div>
+                    ))
+                  }]}
+                />
+                <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
+                {captchaTest && (
+                  <div className='plus-security-subsection'>
+                    <Alert type='info' message={t('Complete the challenge and test server verification.', '完成验证码后测试服务端验证，不改变当前登录策略。')} />
+                    <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
+                    <Space wrap>
+                      <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
+                      <Button disabled={busy} onClick={clearCaptchaTest}>{t('Cancel test', '取消测试')}</Button>
+                    </Space>
+                  </div>
+                )}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Two-factor authentication', '二次身份验证')}</h3></div>
+                <div className='plus-security-toggle'><span>{t('Email verification', '邮箱验证码')}</span><Switch aria-label={t('Email verification', '邮箱验证码')} checked={policy.ENABLE_EMAIL_2FA === '1'} disabled={busy} onChange={v => update('ENABLE_EMAIL_2FA', v ? '1' : '0')} /></div>
+                <div className='plus-security-toggle'><span>{t('Authenticator (TOTP)', '身份验证器（TOTP）')}</span><Switch
+                  aria-label={t('Authenticator (TOTP)', '身份验证器（TOTP）')} checked={policy.ENABLE_TOTP === '1'} disabled={busy} onChange={v => {
+                    update('ENABLE_TOTP', v ? '1' : '0')
+                    if (!v) { resetField('TOTP_SECRET'); setTotpProof(''); setShowManualSecret(false) }
+                  }}
+                                                                                                             />
+                </div>
+                {bothFactors && (
+                  <div className='plus-security-subsection'>
+                    <h4>{t('Verification strategy', '二次验证策略')}</h4>
+                    <Radio.Group disabled={busy} value={policy.MFA_MODE || 'all'} onChange={e => update('MFA_MODE', e.target.value)}>
+                      <Radio value='all'>{t('Require both', '两种都要通过')}</Radio>
+                      <Radio value='any'>{t('User chooses either', '任选一种通过')}</Radio>
+                    </Radio.Group>
+                    {policy.MFA_MODE === 'any' && <Alert type='warning' message={t('The weaker factor determines security.', '任选模式的安全性取决于较弱的验证方式。')} />}
+                  </div>
+                )}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Email configuration', '邮箱与 SMTP 配置')}</h3><Tag>{policy.ENABLE_EMAIL_2FA === '1' ? t('Enabled', '已选择启用') : t('Off', '未启用')}</Tag></div>
+                <p className='plus-security-muted'>{t('Use STARTTLS on port 587 or TLS on port 465.', '使用 587 端口的 STARTTLS 或 465 端口的 TLS，收件邮箱为管理员固定地址。')}</p>
+                <div className='plus-security-grid'>{emailFields.map(renderField)}</div>
+                <Button disabled={busy || dirty} onClick={testMail}>{t('Send SMTP test email', '发送 SMTP 测试邮件')}</Button>
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Authenticator enrollment', '身份验证器绑定')}</h3><Tag>{data.configuredSecrets.TOTP_SECRET || data.policy.ENABLE_TOTP === '1' ? t('Existing configuration', '已有配置') : t('Not enrolled', '未绑定')}</Tag></div>
+                <p className='plus-security-muted'>{t('Generate a new secret, scan with an authenticator app, enter the current code, then confirm and save.', '生成密钥后使用身份验证器扫码，再输入当前六位动态验证码，确认并保存。')}</p>
+                <Space wrap>
+                  <Button
+                    disabled={busy} onClick={() => {
+                      if (data.policy.ENABLE_TOTP === '1' && !window.confirm(t('Replace the existing authenticator? Keep it until restart succeeds.', '更换已有身份验证器？请在重启并验证成功之前保留原绑定。'))) return
+                      setTotpProof('')
+                      setShowManualSecret(false)
+                      setPatch(previous => ({ ...previous, ENABLE_TOTP: '1', TOTP_SECRET: new Secret({ size: 20 }).base32 }))
+                    }}
+                  >{enrollmentUri ? t('Regenerate QR code', '重新生成二维码') : t('Generate enrollment QR code', '生成绑定二维码')}
+                  </Button>
+                  <Button disabled={busy} onClick={() => setShowManualSecret(v => !v)}>{t('Manual secret entry', '手动输入密钥')}</Button>
+                </Space>
+                {showManualSecret && (
+                  <div className='plus-security-field'>
+                    <label htmlFor='plus-manual-totp'>{t('Authenticator Base32 secret', '身份验证器 Base32 密钥')}</label>
+                    <Input.Password
+                      id='plus-manual-totp' aria-label={t('Authenticator Base32 secret', '身份验证器 Base32 密钥')} autoComplete='new-password' value={patch.TOTP_SECRET || ''} disabled={busy} onChange={e => {
+                        setTotpProof('')
+                        setPatch(previous => ({ ...previous, ENABLE_TOTP: '1', TOTP_SECRET: e.target.value.trim().toUpperCase() }))
+                      }} placeholder={t('Enter a Base32 secret (at least 20 random bytes)', '请输入 Base32 密钥（至少20字节随机数据）')}
+                    />
+                  </div>
+                )}
+                {needsTotpProof && (
+                  <div className='plus-security-enrollment'>
+                    {enrollmentUri && <div className='plus-security-qr'><h4>{t('1. Scan the QR code', '1. 扫描绑定二维码')}</h4><QRCode value={enrollmentUri} bgColor='#fff' color='#111' size={160} /></div>}
+                    <div className='plus-security-enroll-form'>
+                      <h4>{t('Confirm your authenticator', '输入动态验证码并确认绑定')}</h4>
+                      <p className='plus-security-muted'>{t('Enter the current six-digit code from your authenticator.', '请输入扫码后身份验证器显示的当前六位验证码。')}</p>
+                      <Input aria-label={t('Six-digit authenticator code', '六位动态验证码')} autoComplete='one-time-code' inputMode='numeric' maxLength={6} value={totpProof} disabled={busy} onChange={e => setTotpProof(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder={t('Enter six-digit code', '请输入六位动态验证码')} />
+                      <Space wrap>
+                        <Button type='primary' disabled={!canSave} onClick={() => write(false)}>{t('Confirm enrollment and save', '确认绑定并保存')}</Button>
+                        <Button disabled={busy} onClick={() => { resetField('TOTP_SECRET'); resetField('ENABLE_TOTP'); setTotpProof(''); setShowManualSecret(false) }}>{t('Cancel enrollment', '取消绑定')}</Button>
+                      </Space>
+                      <p className='plus-security-muted'>{t('This saves all pending changes. The server verifies the code; restart to activate.', '此操作保存所有待保存修改，动态验证码由服务器校验，重启后才正式生效。')}</p>
+                    </div>
+                  </div>
+                )}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Recovery codes', '一次性恢复码')}</h3><Tag>{data.recoveryCount} {t('unused', '个未使用')}</Tag></div>
+                <p className='plus-security-muted'>{t('Available after TOTP is active. Replacing codes invalidates the old ones.', '身份验证器绑定并重启生效后可生成，替换会使旧恢复码失效。')}</p>
+                <Button disabled={busy || data.restartRequired || data.policy.ENABLE_TOTP !== '1' || dirty} onClick={generateRecovery}>{t('Generate / replace recovery codes', '生成 / 替换恢复码')}</Button>
+                {recoveryCodes.length > 0 && <Alert type='warning' message={t('Copy these codes now; shown once and each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Security audit and recovery', '安全审计与配置恢复')}</h3></div>
+                <p className='plus-security-muted'>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</p>
+                <Space wrap>
+                  <Button disabled={busy} onClick={showAudit}>{t('Recent security audit', '近期安全审计')}</Button>
+                  <Button danger disabled={busy || !data.hasPrevious} onClick={() => { if (window.confirm(t('Restore previous saved settings?', '恢复上一版已保存配置？'))) write(true) }}>{t('Restore previous', '恢复上一版')}</Button>
+                </Space>
+                {auditEntries && <div className='plus-security-audit'>{auditEntries.length ? auditEntries.map(entry => <div key={entry.seq}>{new Date(entry.at).toLocaleString()} · {entry.event} · #{entry.revision}</div>) : t('No audit entries', '暂无审计记录')}</div>}
+              </section>
             </>
           )}
-          <Space wrap>
-            <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
-            <Button onClick={() => { clearDraft(); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
-            <Button disabled={busy || !data} onClick={showAudit}>{t('Recent security audit', '近期安全审计')}</Button>
-            <Button disabled={busy || !data || Object.keys(patch).length > 0 || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
-            <Button disabled={busy || !data || Object.keys(patch).length > 0} onClick={testMail}>{t('Test saved SMTP', '测试已保存 SMTP')}</Button>
-            <Button type='primary' disabled={busy || !data || invalidTianai || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
-            <Button
-              danger disabled={busy || !data?.hasPrevious} onClick={() => {
-                if (window.confirm(t('Restore previous saved settings?', '恢复上一版已保存配置？'))) write(true)
-              }}
-            >{t('Restore previous', '恢复上一版')}
-            </Button>
-          </Space>
-          {captchaTest && (
-            <Space direction='vertical' style={{ width: '100%' }}>
-              <Alert type='info' message={t('Complete the challenge, then test server verification. This does not change your login policy.', '完成挑战后测试服务端验证，不会改变当前登录策略。')} />
-              <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
-              <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
-              <Button onClick={clearCaptchaTest} disabled={busy}>{t('Cancel test', '取消测试')}</Button>
-            </Space>
-          )}
-          {auditEntries && (
-            <div style={{ maxHeight: 240, overflow: 'auto', textAlign: 'left' }}>
-              {auditEntries.length ? auditEntries.map(entry => <div key={entry.seq}>{new Date(entry.at).toLocaleString()} · {entry.event} · #{entry.revision}</div>) : t('No audit entries', '暂无审计记录')}
+          <div className='plus-security-footer'>
+            {message && <Alert type={message.type} showIcon message={message.text} />}
+            <div className='plus-security-footer-row'>
+              <span className='plus-security-muted'>{dirty ? t('Unsaved changes', '有未保存的修改') : t('No unsaved changes', '暂无未保存修改')}</span>
+              <Space wrap>
+                <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
+                <Button disabled={busy || !dirty} onClick={clearDraft}>{t('Discard changes', '放弃修改')}</Button>
+                <Button type='primary' disabled={!canSave} onClick={() => write(false)}>{t('Save settings', '保存设置')}</Button>
+              </Space>
             </div>
-          )}
-        </Space>
+          </div>
+        </div>
       </div>
     </div>
   )
