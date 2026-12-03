@@ -5,14 +5,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { Algorithm, hash, verify } from '@node-rs/argon2'
 
 const options = Object.freeze({ algorithm: Algorithm.Argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 })
-const validName = name => typeof name === 'string' && name.length >= 3 && name.length <= 64 && !/[^a-z0-9_-]/.test(name)
-const validPassword = password => typeof password === 'string' && Buffer.byteLength(password) >= 12 && Buffer.byteLength(password) <= 1024
+export const validAccountName = name => typeof name === 'string' && name.length >= 3 && name.length <= 64 && !/[^a-z0-9_-]/.test(name)
+export const validAccountPassword = password => typeof password === 'string' && Buffer.byteLength(password) >= 12 && Buffer.byteLength(password) <= 1024
 const safePath = (path, directory) => {
   const stat = lstatSync(path)
   if ((directory ? !stat.isDirectory() : !stat.isFile()) || (stat.mode & 0o077)) throw new Error('Account store requires private paths')
 }
 
-// Offline foundation only. No browser authentication or multi-user mode is enabled.
+// Account management and version checks. Restricted-user login remains gated.
 // All account mutations invalidate previously issued account versions.
 export async function openAccountStore (directory) {
   const dir = resolve(directory)
@@ -33,6 +33,8 @@ export async function openAccountStore (directory) {
       CREATE TABLE IF NOT EXISTS account_audit (
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, account_id TEXT NOT NULL, event TEXT NOT NULL)`)
     const byName = db.prepare('SELECT * FROM accounts WHERE name=?')
+    const count = db.prepare('SELECT count(*) AS count FROM accounts')
+    const list = db.prepare('SELECT id,name,active,version FROM accounts WHERE name > ? ORDER BY name LIMIT ?')
     const byId = db.prepare('SELECT * FROM accounts WHERE id=?')
     const insert = db.prepare('INSERT INTO accounts VALUES (?, ?, ?, 1, 1)')
     const changePassword = db.prepare('UPDATE accounts SET password_hash=?, version=version+1 WHERE id=? AND version=?')
@@ -65,10 +67,12 @@ export async function openAccountStore (directory) {
     }
     return Object.freeze({
       async create (name, password) {
-        if (!validName(name) || !validPassword(password)) throw new TypeError('Invalid account')
+        if (!validAccountName(name) || !validAccountPassword(password)) throw new TypeError('Invalid account')
         return bounded(async () => {
           const digest = await hash(password, options)
           return transaction(() => {
+            if (count.get().count >= 1024) throw new Error('Account capacity reached')
+            if (byName.get(name)) throw new Error('Account name conflict')
             const id = randomUUID()
             insert.run(id, name, digest)
             audit.run(Date.now(), id, 'create')
@@ -77,7 +81,7 @@ export async function openAccountStore (directory) {
         })
       },
       async authenticate (name, password) {
-        if (!validName(name) || !validPassword(password)) return null
+        if (!validAccountName(name) || !validAccountPassword(password)) return null
         return bounded(async () => {
           const row = byName.get(name)
           const ok = await verify(row?.password_hash || dummyHash, password)
@@ -87,7 +91,7 @@ export async function openAccountStore (directory) {
         })
       },
       async resetPassword (id, version, password) {
-        if (!validPassword(password)) throw new TypeError('Invalid password')
+        if (!validAccountPassword(password)) throw new TypeError('Invalid password')
         return bounded(async () => {
           const digest = await hash(password, options)
           return transaction(() => {
@@ -111,6 +115,12 @@ export async function openAccountStore (directory) {
         if (closed || !principal || typeof principal.id !== 'string' || !Number.isSafeInteger(principal.version)) return false
         const row = byId.get(principal.id)
         return !!row && row.active === 1 && row.version === principal.version
+      },
+      list (after = '', limit = 100) {
+        if (closed || (after !== '' && !validAccountName(after)) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid account page')
+        const rows = list.all(after, limit + 1)
+        const accounts = rows.slice(0, limit).map(publicAccount)
+        return { accounts, next: rows.length > limit ? accounts.at(-1).name : null }
       },
       get (id) {
         return publicAccount(byId.get(id))

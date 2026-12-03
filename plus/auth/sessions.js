@@ -1,0 +1,87 @@
+import { randomBytes } from 'node:crypto'
+
+// Internal session/ownership boundary for the future restricted dispatcher.
+// Only trusted server authentication code may call issue after all factors
+// pass. Never register issue as a public RPC or accept a principal from JSON.
+export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, lifetimeMs = 12 * 3600000, clock = Date.now, maxSessions = 1024 } = {}) {
+  if (typeof accounts?.isCurrent !== 'function' || typeof policy?.canAccess !== 'function') throw new TypeError('Account and policy checks required')
+  const sessions = new Map()
+  function revoke (id) {
+    const entry = sessions.get(id)
+    if (!entry) return
+    sessions.delete(id)
+    for (const { close } of entry.resources.values()) {
+      try { close() } catch { /* revoke remains effective */ }
+    }
+    entry.resources.clear()
+  }
+  function lookup (id, origin, touch = true) {
+    const entry = sessions.get(id)
+    if (!entry || entry.origin !== origin) return null
+    const now = clock()
+    if (now >= entry.expires || now >= entry.lastUsed + idleMs || !accounts.isCurrent(entry.principal)) {
+      revoke(id)
+      return null
+    }
+    if (touch) entry.lastUsed = now
+    return entry
+  }
+  async function allowed (id, origin, action, resourceId) {
+    const entry = lookup(id, origin)
+    if (!entry) return false
+    try {
+      return await policy.canAccess(entry.principal, action, resourceId) === true && lookup(id, origin, false) === entry
+    } catch { return false }
+  }
+  return Object.freeze({
+    issue (principal, origin) {
+      if (!accounts.isCurrent(principal) || typeof origin !== 'string' || !URL.canParse(origin) || new URL(origin).origin !== origin || !/^https?:/.test(origin)) throw new Error('Invalid authenticated principal')
+      for (const [id, entry] of sessions) lookup(id, entry.origin, false)
+      if (sessions.size >= maxSessions) throw new Error('Session capacity reached')
+      const id = randomBytes(32).toString('hex')
+      const now = clock()
+      sessions.set(id, { principal: Object.freeze({ id: principal.id, version: principal.version, active: true }), origin, expires: now + lifetimeMs, lastUsed: now, resources: new Map() })
+      return id
+    },
+    principal (id, origin) {
+      return lookup(id, origin)?.principal || null
+    },
+    allowed,
+    async attach (id, origin, resourceId, handleId, close) {
+      const entry = lookup(id, origin)
+      if (!entry || typeof handleId !== 'string' || !handleId || typeof close !== 'function' || entry.resources.size >= 128 || entry.resources.has(handleId)) return false
+      if (!await allowed(id, origin, 'resource:connect', resourceId) || lookup(id, origin, false) !== entry || entry.resources.has(handleId) || entry.resources.size >= 128) return false
+      entry.resources.set(handleId, { resourceId, close })
+      return true
+    },
+    owns (id, origin, handleId) {
+      return lookup(id, origin)?.resources.has(handleId) === true
+    },
+    async authorizeHandle (id, origin, handleId, action) {
+      const entry = lookup(id, origin)
+      const handle = entry?.resources.get(handleId)
+      if (!handle || !['terminal:input', 'sftp:list', 'sftp:download', 'sftp:upload', 'sftp:delete'].includes(action)) return false
+      if (!await allowed(id, origin, 'resource:connect', handle.resourceId)) {
+        revoke(id)
+        return false
+      }
+      return await allowed(id, origin, action, handle.resourceId) && lookup(id, origin, false)?.resources.get(handleId) === handle
+    },
+    detach (id, origin, handleId) {
+      const entry = lookup(id, origin)
+      if (!entry) return false
+      const handle = entry.resources.get(handleId)
+      if (!handle) return false
+      entry.resources.delete(handleId)
+      try { handle.close() } catch { /* ownership removed */ }
+      return true
+    },
+    revoke,
+    revokeAccount (accountId) {
+      for (const [id, entry] of sessions) if (entry.principal.id === accountId) revoke(id)
+    },
+    // On a committed policy change, close all sessions before accepting
+    // further operations. Conservative now; selective revocation later.
+    revokeAll () { for (const id of sessions.keys()) revoke(id) }
+  })
+}

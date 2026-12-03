@@ -298,3 +298,29 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 ## v6.0.6-plus.35
 
 - Remove the separate two-minute, one-operation management authorization and in-page reauthentication flow. All settings, tests, credential viewing and recovery-code operations use the valid administrator session and origin checks. New email/TOTP enrollment proofs, rate limits, audit and immediate policy activation are retained. Earlier entries describe historical behavior.
+
+## v6.0.6-plus.54 — Multi-user preparation resumes
+
+- Existing authenticated administrator can provision up to 1024 accounts in
+  Login security → Multi-user account management; native UI and protected
+  JSON APIs support listing, creating, disabling/enabling and password reset.
+  Account versions and audit updates remain transactional. No public
+  registration, no password hash returned, no automatic resource grants.
+  New accounts cannot authenticate to the existing single-user workspace.
+- Internal account session registry binds sessions to account versions and
+  origins, checks exact resource permissions and session-owned handle IDs,
+  denies unknown operations, and exposes account/global revocation and
+  handle-close callbacks. It is not yet wired to the upstream HTTP/WS/RPC
+  dispatchers. Expiry and permission checks are performed on registry
+  access; runtime scheduled cleanup and live connection integration remain
+  required before multi-user activation.
+- Next gate: server-owned bookmark inventory, role and per-resource grant
+  editor, isolated restricted SSH/SFTP dispatcher with session-scoped
+  handles, server-side vault resolution, host-key validation, login/MFA
+  integration, exhaustive denial tests for HTTP/WS/RPC/MCP/local execution.
+  Keep PLUS_MULTI_USER startup gate closed until all are audited.
+- Focused regression 118/118 and production Vite build passed. Isolated
+  Chromium reached native administrator account creation and persisted
+  listing; complete UI interaction test was not finished. HTTP integration
+  tests verified creation, reset, disable/enable, unauthorized and
+  cross-origin rejection, and restricted account login denial.
