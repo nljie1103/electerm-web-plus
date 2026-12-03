@@ -18,6 +18,7 @@ export default function SecuritySettings () {
   const [recoveryCodes, setRecoveryCodes] = useState([])
   const [auditEntries, setAuditEntries] = useState(null)
   const [captchaTest, setCaptchaTest] = useState(null)
+  const [testProvider, setTestProvider] = useState('')
   const [captchaProof, setCaptchaProof] = useState({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
@@ -225,9 +226,11 @@ export default function SecuritySettings () {
       const detail = response.status === 400 ? await response.json().catch(() => null) : null
       setMessage({
         type: 'error',
-        text: detail?.error === 'email-proof-required'
-          ? t('Email verification is required or invalid. Check the code or resend. Restore cannot activate unverified email.', '邮箱验证码错误、过期或配置已改变，请重新发码验证。恢复旧版不能直接启用未经验证的邮箱。')
-          : messages[response.status] || t('Save failed.', '保存失败。')
+        text: detail?.error === 'tianai-not-configured'
+          ? t('Tianai Java service is not configured on this host.', '天爱 Java 服务未配置，请先部署服务并设置共享密钥。')
+          : detail?.error === 'email-proof-required'
+            ? t('Email verification is required or invalid. Check the code or resend. Restore cannot activate unverified email.', '邮箱验证码错误、过期或配置已改变，请重新发码验证。恢复旧版不能直接启用未经验证的邮箱。')
+            : messages[response.status] || t('Save failed.', '保存失败。')
       })
       return
     }
@@ -239,7 +242,18 @@ export default function SecuritySettings () {
     const mailPatch = Object.fromEntries(emailFields.filter(([key]) => Object.hasOwn(patch, key)).map(([key]) => [key, patch[key]]))
     const response = await request(url + '/email-enrollment', 'POST', { revision: data.revision, patch: mailPatch })
     if (!response.ok) {
-      setMessage({ type: 'error', text: response.status === 429 ? t('Please wait 60 seconds before resending.', '请等待60秒后重新发送。') : t('Email delivery failed. Check SMTP and recipient configuration.', '验证码邮件发送失败，请检查 SMTP 配置及收件邮箱。') })
+      const detail = await response.json().catch(() => null)
+      const errors = {
+        'smtp-refused': t('SMTP port refused the TCP connection. Check the server or hosting network restrictions.', 'SMTP 端口拒绝 TCP 连接，请检查邮件服务器或云电脑出站限制。'),
+        'smtp-connection': t('SMTP connection failed before authentication.', 'SMTP 网络连接失败，尚未完成邮件认证。'),
+        'smtp-auth': t('SMTP authentication failed.', 'SMTP 账号或授权码认证失败。'),
+        'smtp-dns': t('SMTP hostname lookup failed.', 'SMTP 服务器域名解析失败。'),
+        'smtp-timeout': t('SMTP connection timed out.', 'SMTP 连接超时，请检查网络。'),
+        'smtp-tls': t('SMTP TLS negotiation failed.', 'SMTP TLS 握手失败，请检查端口和证书。'),
+        'smtp-config': t('Incomplete or invalid SMTP configuration.', 'SMTP 配置不完整或格式错误。'),
+        'smtp-rejected': t('SMTP server rejected the message.', '邮件服务器拒绝发送或收件人。')
+      }
+      setMessage({ type: 'error', text: response.status === 429 ? t('Please wait 60 seconds before resending.', '请等待60秒后重新发送。') : errors[detail?.error] || t('Email delivery failed. Check SMTP and recipient configuration.', '验证码邮件发送失败，请检查 SMTP 配置及收件邮箱。') })
       return
     }
     setEmailEnrollment(await response.json())
@@ -253,7 +267,7 @@ export default function SecuritySettings () {
   })
   const beginCaptchaTest = () => run(async () => {
     clearCaptchaTest()
-    const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision })
+    const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision, ...(testProvider ? { provider: testProvider } : {}) })
     if (!response.ok) {
       setMessage({ type: 'error', text: t('CAPTCHA test unavailable. Check saved provider settings or retry later.', '验证码测试不可用，请检查已保存的平台配置或稍后重试。') })
       return
@@ -270,9 +284,15 @@ export default function SecuritySettings () {
       ? { type: 'success', text: t('Provider server verified the CAPTCHA. Current configuration tested.', '提供商服务端验证通过，已测试当前配置。') }
       : { type: 'error', text: t('Provider verification failed. Check provider credentials and network.', '提供商验证失败，请检查平台密钥及网络。') })
   })
-  const captchaTestError = () => {
+  const captchaTestError = code => {
     clearCaptchaTest()
-    setMessage({ type: 'error', text: t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
+    const errors = {
+      'invalid-data': t('Provider rejected request data. Check the site key and permitted domain.', '平台拒绝请求数据，请核对站点密钥、域名白名单。'),
+      'network-error': t('Provider network error.', '验证码平台网络连接失败。'),
+      'rate-limited': t('Provider rate limited. Retry later.', '验证码平台限流，请稍后再试。'),
+      'challenge-error': t('Provider challenge failed. Check the platform configuration.', '验证码挑战加载失败，请检查平台配置。')
+    }
+    setMessage({ type: 'error', text: errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
   }
   const testMail = () => run(async () => {
     if (!window.confirm(t('Send a test message to the saved recipient?', '向已保存的收件地址发送测试邮件？'))) return
@@ -329,6 +349,7 @@ export default function SecuritySettings () {
                     })
                   }}
                 />
+                {selectedProviders.includes('tianai') && !data.credentialStatus?.TIANAI_TOKEN?.configured && <Alert type='error' showIcon message={t('Tianai service not configured', '天爱 Java 服务未配置')} description={t('Deploy the Java sidecar and set TIANAI_URL and TIANAI_TOKEN on the host before enabling.', '请在主机部署 Java 服务并设置内部地址与共享密钥，之后再启用。')} />}
                 {selectedProviders.includes('tianai') && (
                   <div className='plus-security-subsection'>
                     <h4>{t('Tianai challenge types', '天爱验证码类型')}</h4>
@@ -363,7 +384,10 @@ export default function SecuritySettings () {
                   }))} onChange={() => setRevealed(null)}
                 />
                 <p className='plus-security-muted'>{t('Configured means values are present, not that verification succeeded. Host environment secrets remain hidden.', '字段齐全仅表示已填写，不代表验证成功。启动环境中的密钥不通过网页显示。')}</p>
-                <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
+                <Space wrap>
+                  <Select aria-label={t('Provider to test', '测试验证码平台')} value={testProvider} disabled={busy || !!captchaTest} style={{ minWidth: 210 }} onChange={setTestProvider} options={[{ value: '', label: t('Current login combination', '当前登录组合') }, ...providers.map(([value, en, cn]) => ({ value, label: t(en, cn) }))]} />
+                  <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
+                </Space>
                 {captchaTest && (
                   <div className='plus-security-subsection'>
                     <Alert type='info' message={t('Complete the challenge and test server verification.', '完成验证码后测试服务端验证，不改变当前登录策略。')} />

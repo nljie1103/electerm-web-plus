@@ -11,11 +11,11 @@ import { openSecurityStore } from '../security/store.js'
 import { mountSecuritySettings } from '../security/routes.js'
 
 for (const type of ['tencent', 'geetest', 'tianai']) {
-  test(type + ' staged CAPTCHA test is session-bound, single-use and never changes active login', async t => {
+  test(type + ' independent CAPTCHA test is session-bound, single-use and never changes active login', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'plus-provider-test-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     const store = openSecurityStore(dir)
-    store.save(0, { CAPTCHA_TYPE: type })
+    store.save(0, { CAPTCHA_TYPE: 'none' })
     store.close()
     const env = { ENABLE_AUTH: '1', SERVER_PASS: 'fixture-password', HOST: '127.0.0.1', PLUS_SECURITY_DIR: dir }
     const app = express()
@@ -53,16 +53,16 @@ for (const type of ['tencent', 'geetest', 'tianai']) {
       assert.equal(response.status, 200)
       return response.headers.get('set-cookie').split(';')[0]
     }
-    assert.equal((await post(path + '/challenge', { revision: 1 })).status, 401)
-    assert.equal((await post(path + '/challenge', { revision: 0 }, await login())).status, 409)
+    assert.equal((await post(path + '/challenge', { revision: 1, provider: type })).status, 401)
+    assert.equal((await post(path + '/challenge', { revision: 0, provider: type }, await login())).status, 409)
     const cookie = await login()
-    const challenge = await post(path + '/challenge', { revision: 1 }, cookie)
+    const challenge = await post(path + '/challenge', { revision: 1, provider: type }, cookie)
     assert.equal(challenge.status, 200)
     const data = await challenge.json()
     assert.equal(data.type, type)
     const proof = { fixture: true, ...(type === 'tencent' ? { ticket: 'fixture-ticket' } : type === 'geetest' ? { lot_number: 'fixture-lot' } : {}) }
     const body = { revision: 1, captchaId: data.id, captchaAnswer: proof }
-    assert.equal((await post(path + '/challenge', { revision: 1 }, cookie)).status, 429)
+    assert.equal((await post(path + '/challenge', { revision: 1, provider: type }, cookie)).status, 429)
     assert.equal((await post(path + '/verify', body)).status, 401)
     const other = await login()
     assert.equal((await post(path + '/verify', body, other)).status, 409)

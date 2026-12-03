@@ -21,13 +21,15 @@ test('reCAPTCHA uses official assessments with private header and expected site/
     assert.equal(options.headers['x-goog-api-key'], config.RECAPTCHA_API_KEY)
     assert.equal(options.method, 'POST')
     assert.equal(options.redirect, 'error')
-    assert.deepEqual(JSON.parse(options.body), { event: { token: 'fixture', siteKey: config.RECAPTCHA_SITE_KEY, expectedAction: 'LOGIN', userIpAddress: '192.0.2.1' } })
+    assert.deepEqual(JSON.parse(options.body), { event: { token: 'fixture', siteKey: config.RECAPTCHA_SITE_KEY, userIpAddress: '192.0.2.1' } })
     return response(valid)
   })
-  assert.deepEqual(provider.publicConfig, { provider: 'recaptcha', sitekey: config.RECAPTCHA_SITE_KEY, action: 'LOGIN' })
+  assert.deepEqual(provider.publicConfig, { provider: 'recaptcha', sitekey: config.RECAPTCHA_SITE_KEY })
   assert.equal(await provider.verify({ token: 'fixture', score: 1 }, '192.0.2.1'), false)
   assert.equal(await provider.verify({ token: 'fixture' }, '192.0.2.1'), true)
   assert.equal(called, 1)
+  const checkbox = createRecaptcha(config, async () => response({ ...valid, tokenProperties: { valid: true, hostname: config.RECAPTCHA_HOSTNAME } }))
+  assert.equal(await checkbox.verify({ token: 'fixture' }), true)
 })
 
 test('reCAPTCHA rejects invalid token, hostname, action, low/missing score, quota and network errors', async () => {

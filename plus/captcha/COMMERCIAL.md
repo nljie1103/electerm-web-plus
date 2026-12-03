@@ -33,7 +33,8 @@
 1. 登录 Cloudflare 控制台，进入 Turnstile，新增 Widget。
 2. 填写识别名称与实际登录主机名，建议选择 Managed 模式。
 3. 创建后复制 Sitekey 与 Secret key；无需把域名 DNS 强制迁移到 Cloudflare。
-4. 在登录安全设置中选择 Turnstile，填写下表字段。
+4. 进入新 Widget 详情，确认 Hostname Management 中包含实际主机名；复制 Sitekey 和 Secret key，分别填入项目对应字段。
+5. 保存密钥后在独立测试平台选择 Turnstile，完成挑战及服务端验证，再启用。Managed 模式可能自动通过，不保证出现图形挑战。
 
 | 控制台字段 | 项目配置 |
 |:---|:---|
@@ -47,25 +48,71 @@
 
 ---
 
-## 🔐 Google reCAPTCHA
+## 🔐 Google reCAPTCHA（重点：完整申请步骤）
 
-当前接入使用 Google Cloud reCAPTCHA Enterprise API（CreateAssessment），**不是旧版 SiteVerify**。
+当前实现使用 Google Cloud 的 reCAPTCHA Enterprise API（部分新版控制台称为 Google Cloud Fraud Defense），采用 **网站 Checkbox 复选框**，不使用旧版 SiteVerify。一个网站密钥、一个云 API 密钥，二者不能混填。
 
-1. 登录 Google Cloud，创建或选择独立项目，记录 Project ID（不是数字项目编号）。
-2. 在项目中启用 reCAPTCHA Enterprise API，进入 reCAPTCHA 管理页面创建网站密钥。
-3. 选择网站 Checkbox 类型（不是 Score-only/Invisible），设置实际登录域名并保留域名验证。
-4. 在 APIs & Services → Credentials 中创建 API key，将 API 限制为 reCAPTCHA Enterprise API；服务器有固定出口时可限制其 IP。不要使用网站 Referrer 限制来代替服务端 API key 的访问限制。
-5. 核对项目额度和结算设置；不使用固定测试评分或测试密钥。将网站密钥和 API key 分别填写到项目配置。
+### 第一步：新建或选择 Google Cloud 项目
 
-| 控制台字段 | 项目配置 |
+1. 打开 [Google Cloud 项目管理](https://console.cloud.google.com/projectselector2/home/dashboard)，使用 Google 账号登录。
+2. 点击「创建项目」，填写名称，例如 Electerm Login；记录项目 ID，而不是项目显示名称或纯数字项目编号。也可以在现有项目中操作。
+3. 检查顶部项目选择器，后续启用 API、创建网站密钥、创建 API 密钥均须在**同一个项目**中完成。
+4. 查看当前套餐、请求配额及结算要求，是否需要绑定付款方式以控制台为准。不要启用不需要的付费服务。
+
+### 第二步：启用 reCAPTCHA Enterprise API
+
+打开 [API 库中的 reCAPTCHA Enterprise API](https://console.cloud.google.com/apis/library/recaptchaenterprise.googleapis.com)，确认顶部是第一步的项目，点击「启用」。如果显示「管理」，说明已经启用。服务标识是 `recaptchaenterprise.googleapis.com`。
+
+### 第三步：创建网站密钥（Site key）
+
+1. 打开 [reCAPTCHA 管理页面](https://console.cloud.google.com/security/recaptcha)，点击创建密钥。
+2. 显示名称可自行填写，例如 Electerm Web Plus；平台选择网站 / Web。
+3. 域名中添加实际登录页的主机名，例如 `login.example.com`。不要填写 `https://`、路径、端口、尾部斜杠或其他域名。保留域名校验。
+4. 在验证类型中选 Checkbox（复选框挑战）；部分界面要先展开高级设置。不要选择纯评分、Invisible 或策略挑战密钥。已有密钥应检查类型，不合适则创建新的。
+5. 创建后进入密钥详情，复制网站密钥 / Key ID，填入项目的「复选框站点密钥」。这不是旧版 secret key。
+
+### 第四步：创建 Google Cloud API key（最容易漏掉）
+
+1. 打开 [API 和服务 → 凭据](https://console.cloud.google.com/apis/credentials)，确认项目一致。
+2. 点击「创建凭据」→「API 密钥」。如果先出现密钥配置页面，使用标准 API 密钥，不必绑定服务账号。
+3. API 限制选择「限制密钥」，在服务列表选择 reCAPTCHA Enterprise API；保存。若列表没有该服务，返回第二步启用。
+4. 应用限制：服务端有固定出站 IP 时设置 IP 地址限制；动态出站测试实例无法稳定使用 IP 限制，可先保留应用限制为无，但必须限制 API 范围并保护密钥。不要选择网站 HTTP Referrer，因为本项目由后端调用评估 API，而非浏览器。
+5. 复制新 API key（通常以 AIza 开头），填入「谷歌云 API 密钥」。不要复制网站密钥、旧版 secret、OAuth 密钥或服务账户 JSON。
+
+### 第五步：Electerm 配置对照
+
+| Google 控制台 | Electerm 字段 | 示例（非真实密钥） |
+|:---|:---|:---|
+| 项目 ID | `RECAPTCHA_PROJECT_ID` | electerm-login-123 |
+| Checkbox Key ID | `RECAPTCHA_SITE_KEY` | 网站密钥 |
+| API 和服务 → 凭据 → API key | `RECAPTCHA_API_KEY` | AIza... |
+| 网站主机名 | `RECAPTCHA_HOSTNAME` | login.example.com |
+| 最低风险评分 | `RECAPTCHA_MIN_SCORE` | 0.5（可留空，默认 0.5） |
+
+先仅填写并保存字段，不选择 reCAPTCHA 为登录验证码。在「测试验证码平台」选择谷歌人机验证，点击「测试已保存验证码」→ 开始验证 → 勾选复选框并按提示完成挑战 → 测试服务端验证。成功后才选用该平台，保存立即生效。评分阈值建议先保留默认值；官方复选框并不保证每次都出现图形题。
+
+### 第六步：常见错误
+
+| 现象 | 核查方向 |
 |:---|:---|
+| 无法保存 | 四个必填项，项目 ID 与项目编号区别，纯主机名，评分格式 |
+| 网站密钥无效 / Invalid key type | 密钥是否 Web Checkbox，是否误填 API key |
+| 域名错误 | Google 网站密钥的域名白名单与项目的登录域名必须匹配 |
+| 组件成功但后端失败 | Enterprise API 是否启用；API key 与网站密钥是否同项目；API 限制是否包含 Enterprise API；IP 限制是否匹配服务器；额度及评分 |
+| Google 网络加载失败 | 浏览器可访问 google.com/recaptcha；服务器可访问 recaptchaenterprise.googleapis.com；检查防火墙及地域网络 |
+
+显式渲染 Checkbox 模式在官方评估文档中说明可能没有 action；当前适配不强制空 action 失败，但拒绝与 LOGIN 冲突的非空 action。仍必须通过官方评估的 tokenProperties.valid、精确 hostname 与数值风险评分校验，不会因前端成功就放行。
+
+[创建网站密钥](https://docs.cloud.google.com/recaptcha/docs/create-key-website) · [显式渲染复选框](https://docs.cloud.google.com/recaptcha/docs/instrument-web-pages-with-checkbox) · [创建评估](https://docs.cloud.google.com/recaptcha/docs/create-assessment-website) · [API key 管理](https://docs.cloud.google.com/docs/authentication/api-keys)
+
+---|:---|
 | Project ID | `RECAPTCHA_PROJECT_ID` |
 | Checkbox 网站密钥 | `RECAPTCHA_SITE_KEY` |
 | Google Cloud API key（秘密） | `RECAPTCHA_API_KEY` |
 | 实际登录主机名 | `RECAPTCHA_HOSTNAME` |
 | 最低风险评分 | `RECAPTCHA_MIN_SCORE`（默认 0.5；0.1–1.0，按 0.1 递增） |
 
-不要把旧版 reCAPTCHA Secret key、OAuth 客户端密钥或服务账户 JSON 填入 API key 字段。服务端要求 token 有效、域名正确、`action=LOGIN` 且评分达到阈值；额度耗尽或缺少评分会拒绝登录。新站点应通过实际流量验收后再调整阈值。
+不要把旧版 reCAPTCHA Secret key、OAuth 客户端密钥或服务账户 JSON 填入 API key 字段。显式渲染 Checkbox 模式的评估可能不返回 action；服务端要求 token 有效、域名正确、评分达到阈值，若返回非空 action 则须为 LOGIN；额度耗尽或缺少评分会拒绝登录。新站点应通过实际流量验收后再调整阈值。
 
 [创建网站密钥](https://docs.cloud.google.com/recaptcha/docs/create-key-website) · [创建评估](https://docs.cloud.google.com/recaptcha/docs/create-assessment-website) · [API key 管理](https://docs.cloud.google.com/docs/authentication/api-keys)
 
@@ -76,7 +123,9 @@
 1. 注册或登录 hCaptcha，按实际需求选择可用套餐。
 2. 在 Sites 中新增站点，配置实际登录域名，复制 Sitekey。
 3. 在 Settings 中获取或生成验证 Secret；重新生成可能影响其他正在使用旧 Secret 的应用，请先确认影响范围。
-4. 在登录安全设置中选择 hCaptcha 并填写字段。
+4. 打开 Sites → 对应站点 → Domain allowlisting。如果启用白名单，添加实际登录域名并保存，检查 Detected domains 中是否标记 Not allowed。不要误填 URL 或其他站点。
+5. 在 Settings → Secret（或账户级 Secret 管理）复制与该站点所属账户对应的验证密钥，不能填入网站密钥字段。
+6. 在项目中保存字段而不启用，单独测试 hCaptcha，必须通过服务端 Siteverify 后再启用。
 
 | 控制台字段 | 项目配置 |
 |:---|:---|
@@ -85,7 +134,7 @@
 
 使用真实站点密钥，不能使用官方固定测试密钥。域名白名单在供应商后台配置；本项目服务端发送预期 sitekey 并检查 Siteverify 成功结果。
 
-[官方开发指南](https://docs.hcaptcha.com/) · [站点及 Secret 配置](https://docs.hcaptcha.com/switch)
+[官方开发指南](https://docs.hcaptcha.com/) · [域名白名单](https://docs.hcaptcha.com/domain-allowlisting) · [站点及 Secret 配置](https://docs.hcaptcha.com/switch)
 
 ---
 
@@ -94,8 +143,9 @@
 1. 登录腾讯云，按控制台要求完成身份认证、产品开通及套餐确认。
 2. 进入验证码控制台，创建面向 Web 的验证码应用，设置实际业务场景和域名白名单。
 3. 在验证码列表复制 CaptchaAppId 和 AppSecretKey。
-4. 在访问管理（CAM）的 API 密钥管理中创建用于后端调用的 SecretId、SecretKey。建议使用专用子账号及最小权限策略，仅授予必要的验证码核查权限；不要复用主账号全权密钥。
-5. 在项目中选择腾讯验证码并填写全部四项。
+4. 打开 [访问管理 CAM 用户列表](https://console.cloud.tencent.com/cam/user)，新建专用子用户，授权仅验证码服务所需权限。腾讯官方票据校验指南推荐 QcloudCaptchaFullAccess 策略；有条件可进一步限制必要 API。不要使用主账号全权密钥。进入 [API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建该子用户的 SecretId、SecretKey，复制并安全保存。
+5. 在项目中填写全部四项，保存但不启用。单独测试腾讯云验证码，确认服务端通过。
+6. 如需每次出现图形滑块，在同一个 CaptchaAppId 的验证管理 → 安全配置中选择始终验证/关闭智能免验证与无感验证，并选择滑块拼图。保存后等待平台配置生效。客户端类型必须为 Web/App、不能是小程序；确保不是国际站独立应用 ID 与中国站 SDK 混用。当前尚不支持 CaptchaAppId 强制加密鉴权（aidEncrypted），不要在该接入模式启用它。
 
 | 控制台字段 | 项目配置 |
 |:---|:---|
@@ -106,9 +156,9 @@
 
 验证码控制台只生成 CaptchaAppId 和 AppSecretKey 两项。SecretId 与 SecretKey 不是重复字段，而是调用官方云 API 的签名凭据，须在访问管理（CAM）中另外创建。项目界面将这两组凭据分开显示；建议使用专用最小权限子账号。
 
-CaptchaAppId 不等于腾讯云账号 APPID。当前使用官方中国站 SDK 端点 `captcha.tencentcloudapi.com` 的 `DescribeCaptchaResult`，不要将仅适用于其他接口或国际站的配置直接混用。代理部署时 UserIp 取直接连接对端，必须现场核实票据验证是否适用该网络拓扑。
+CaptchaAppId 不等于腾讯云账号 APPID。官方 SDK 可能依据平台设置返回正常票据而无需互动，项目无法从票据推断人是否实际拖动滑块。若明确要求每次交互，必须核实同一 AppId 的策略；项目仍拒绝容灾票据、错误回调和未通过服务端核查的票据。当前使用官方中国站 SDK 端点 `captcha.tencentcloudapi.com` 的 `DescribeCaptchaResult`，不要将仅适用于其他接口或国际站的配置直接混用。代理部署时 UserIp 取直接连接对端，必须现场核实票据验证是否适用该网络拓扑。
 
-[快速入门](https://cloud.tencent.com/document/product/1110/36839) · [操作指南](https://cloud.tencent.com/document/product/1110/36831) · [服务端 API](https://cloud.tencent.com/document/api/1110/36926)
+[快速入门](https://cloud.tencent.com/document/product/1110/36839) · [操作指南](https://cloud.tencent.com/document/product/1110/36831) · [服务端 API](https://cloud.tencent.com/document/api/1110/36926) · [票据核查及 CAM 授权](https://cloud.tencent.com/document/product/1110/75489) · [不弹出验证码的排查](https://cloud.tencent.com/document/faq/1110/36828)
 
 ---
 
@@ -117,7 +167,8 @@ CaptchaAppId 不等于腾讯云账号 APPID。当前使用官方中国站 SDK �
 1. 按极验官方第四代产品入门指引提交账号申请；如需审核，等待供应商发送注册或开通指引。
 2. 登录产品后台，进入业务管理，创建 Web 登录业务场景。
 3. 选择第四代行为验证（GT4），配置适用策略及供应商要求的域名。
-4. 获取该场景的验证 ID 和 KEY，在项目中选择极验并填写对应字段。
+4. 进入业务场景的部署配置 / 部署检测，找到客户端和服务端部署信息。复制同一场景的验证 ID 与 KEY，不要使用其他场景的 KEY；按后台提示完成部署检测。
+5. 在项目中保存字段，单独测试极验，完成服务端验证后再启用。
 
 | 控制台字段 | 项目配置 |
 |:---|:---|
@@ -137,8 +188,8 @@ CaptchaAppId 不等于腾讯云账号 APPID。当前使用官方中国站 SDK �
 推荐先在启用了 `PLUS_SECURITY_DIR` 的实例中通过登录安全设置配置；也可在主机 `.env` 中使用[完整环境变量示例](../../.sample.env)。已经保存的安全配置可能覆盖启动环境的相应字段。
 
 1. 在独立测试实例验收提供商，并备份正式实例安全配置数据库及密钥，确认主机恢复权限。
-2. 保存新增提供商及密钥；有效管理员会话内无需再次验证。保存成功后立即应用新登录策略，无须重启。
-3. 点击「测试已保存验证码」，完成测试挑战，再点击「测试服务端验证」。真实商业服务仍须使用实际域名验收。
+2. 先保存密钥，不修改已启用的平台。在「测试验证码平台」选择目标平台，点击「测试已保存验证码」，完成挑战，再点击「测试服务端验证」。
+3. 测试成功后再选用该平台并保存；保存成功后立即应用新登录策略，无须重启。真实商业服务仍须使用实际域名验收。
 4. 在独立浏览器窗口使用实际 HTTPS 域名测试正确、错误、过期及重复提交，以及正常登录后的连接。
 5. 多选验证码时必须全部通过，建议从单个提供商开始验收。
 

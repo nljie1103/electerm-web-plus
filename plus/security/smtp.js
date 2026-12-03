@@ -39,3 +39,17 @@ export function createMailer (env, createTransport = nodemailer.createTransport)
 export async function sendSmtpTest (env) {
   await createMailer(env)('Electerm Web Plus email test', 'This is a requested configuration test. No login code is included.')
 }
+
+export function smtpFailure (err) {
+  const code = err?.code
+  const message = String(err?.message || '')
+  if (code === 'EAUTH' || err?.responseCode === 535) return 'smtp-auth'
+  if (code === 'EDNS' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'smtp-dns'
+  if (code === 'ECONNREFUSED' || /ECONNREFUSED/i.test(message)) return 'smtp-refused'
+  if (code === 'ETIMEDOUT' || /timeout/i.test(message)) return 'smtp-timeout'
+  if (/certificate|TLS|SSL/i.test(message)) return 'smtp-tls'
+  if (code === 'ESOCKET' || code === 'ECONNECTION') return 'smtp-connection'
+  if (code === 'EENVELOPE' || err?.responseCode >= 500) return 'smtp-rejected'
+  if (/Invalid |SMTP_USER and|Email MFA requires/.test(message)) return 'smtp-config'
+  return 'smtp-unavailable'
+}

@@ -20,7 +20,7 @@ java -Djava.awt.headless=true -jar plus/tianai/target/tianai-service-1.0.0.jar
 
 在 Electerm 的启动环境中设置 `ENABLE_AUTH=1`、已有的安全 `SERVER_PASS`、
 `TIANAI_URL=http://127.0.0.1:8081`、相同的 `TIANAI_TOKEN`。
-通过环境变量 `CAPTCHA_TYPE=tianai` 或登录安全设置选择天爱，并重启。
+通过环境变量 `CAPTCHA_TYPE=tianai` 启动，或先在登录安全设置选择天爱单独测试，再启用并保存（立即生效）。
 `TIANAI_TYPE` 默认 SLIDER，可选 ROTATE、CONCAT、WORD_IMAGE_CLICK、POW。
 POW 是工作量证明而不是图形行为验证；不默认启用。
 
@@ -42,3 +42,18 @@ Java 地址和共享密钥为主机专用启动配置，不提供浏览器编辑
 
 官方 SDK 在不带 same-origin 权限的 iframe 中运行，生成结果由 Electerm 传入，
 轨迹由 iframe 返回，最终登录由后端向 Java 服务验证；浏览器回调不代表通过校验。
+
+
+## Docker 私有服务
+
+在仓库根目录运行：
+
+```sh
+docker build -t electerm-plus-tianai:1.0.0 plus/tianai
+docker network create --internal electerm-plus-internal
+umask 077
+printf 'TIANAI_TOKEN=%s\n' "$(openssl rand -hex 32)" > tianai.env
+docker run -d --name tianai --network electerm-plus-internal --restart unless-stopped --memory 512m --cap-drop ALL --security-opt no-new-privileges --env-file tianai.env electerm-plus-tianai:1.0.0
+```
+
+Electerm 容器需要同时连接原网络和 electerm-plus-internal，并在创建时使用同一 env 文件以及 `TIANAI_URL=http://tianai:8081`。不要覆盖已有 env 或共享密钥。Java 服务不要使用 -p 发布端口。先在独立测试中确认服务可生成挑战，再启用天爱。若 Java 服务未部署，界面会提示缺少主机配置。

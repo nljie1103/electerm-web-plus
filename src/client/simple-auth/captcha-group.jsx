@@ -36,13 +36,13 @@ const names = Object.fromEntries(providers.map(([id, en, cn]) => [id, [en, cn]])
 export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels }) {
   const parts = captchaParts(challenge)
   const update = (type, value) => setAnswers(previous => ({ ...previous, [type]: value }))
-  const error = type => {
+  const error = (type, code) => {
     setAnswers(previous => {
       const next = { ...previous }
       delete next[type]
       return next
     })
-    onError()
+    onError(code)
   }
   return (
     <div className='login-verification' style={{ width: '100%' }}>
@@ -61,7 +61,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
               )
             : part.type === 'altcha'
               ? <AltchaCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} />
-              : <CloudCaptcha challenge={part} lang={lang} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />}
+              : <CloudCaptcha challenge={part} lang={lang} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={onRefresh} />}
         </div>
       ))}
       <Button block disabled={disabled} onClick={onRefresh}>{labels.refreshCaptcha}</Button>

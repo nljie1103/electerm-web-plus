@@ -1,7 +1,7 @@
 import { parseCaptchaTypes } from '../captcha/types.js'
 import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
-import { sendSmtpTest } from './smtp.js'
+import { sendSmtpTest, smtpFailure } from './smtp.js'
 import { openSecurityStore } from './store.js'
 import { createEmailEnrollment, mailFields, needsEmailEnrollment } from './email-enrollment.js'
 import { credentialStatus, savedCommercialCredentials } from './credential-status.js'
@@ -31,7 +31,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const result = await enrollment.start(req, body.revision, effective)
       if (result.status !== 200) return res.set('Retry-After', '60').sendStatus(result.status)
       res.json({ id: result.id, expiresIn: result.expiresIn })
-    } catch { res.sendStatus(503) }
+    } catch (err) { res.status(503).json({ error: smtpFailure(err) }) }
   })
   let lastMailTest = 0
   let testingMail = false
@@ -42,8 +42,9 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   app.post(testPath + '/challenge', auth.requireManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
-      !Number.isSafeInteger(body.revision) || body.revision < 0) return res.sendStatus(400)
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['revision', 'provider'].includes(key)) ||
+      !Number.isSafeInteger(body.revision) || body.revision < 0 ||
+      (body.provider !== undefined && !['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(body.provider))) return res.sendStatus(400)
     if (Date.now() - lastCaptchaTest < 15000) return res.set('Retry-After', '15').sendStatus(429)
     let store
     let mfa
@@ -52,6 +53,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const saved = store.read()
       if (saved.revision !== body.revision) return res.sendStatus(409)
       const effective = { ...bootstrapEnv, ...saved.value }
+      if (body.provider) effective.CAPTCHA_TYPE = body.provider
       if (!parseCaptchaTypes(effective.CAPTCHA_TYPE).length) return res.sendStatus(400)
       mfa = createCaptchaTest(effective)
     } catch {
@@ -147,12 +149,17 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     let effectivePolicy
     let emailVerified = false
     let proofRequired = false
+    let configError = ''
     try {
       store = openSecurityStore(directory, {
         validateEffective: (value, previous) => {
           try {
             const effective = { ...bootstrapEnv, ...value }
             const before = { ...bootstrapEnv, ...previous }
+            if (parseCaptchaTypes(effective.CAPTCHA_TYPE).includes('tianai') && !effective.TIANAI_TOKEN) {
+              configError = 'tianai-not-configured'
+              throw new Error('Tianai service configuration missing')
+            }
             const nextMfa = createLoginMfa(effective)
             if (needsEmailEnrollment(before, effective)) {
               proofRequired = true
@@ -184,6 +191,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       }
       res.json({ revision, runningRevision, restartRequired: revision !== runningRevision })
     } catch (err) {
+      if (err instanceof TypeError && configError) return res.status(400).json({ error: configError })
       if (err instanceof TypeError && proofRequired && !emailVerified) return res.status(400).json({ error: 'email-proof-required' })
       res.sendStatus(err instanceof TypeError ? 400 : ['PLUS_REVISION_CONFLICT', 'PLUS_NO_PREVIOUS'].includes(err.code) ? 409 : 503)
     } finally {

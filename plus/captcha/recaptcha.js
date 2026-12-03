@@ -9,7 +9,7 @@ export function createRecaptcha (env, request = globalThis.fetch) {
   const sitekey = env.RECAPTCHA_SITE_KEY
   const apiKey = env.RECAPTCHA_API_KEY
   const hostname = env.RECAPTCHA_HOSTNAME
-  const threshold = env.RECAPTCHA_MIN_SCORE ?? '0.5'
+  const threshold = env.RECAPTCHA_MIN_SCORE || '0.5'
   if (typeof project !== 'string' || project.length < 6 || project.length > 30 ||
     !/^[a-z][a-z0-9-]*[a-z0-9]$/.test(project) || /[^a-z0-9-]/.test(project) ||
     !key(sitekey) || sitekey === '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI' ||
@@ -17,12 +17,12 @@ export function createRecaptcha (env, request = globalThis.fetch) {
     typeof threshold !== 'string' || !/^(?:0\.[1-9]|1(?:\.0)?)$/.test(threshold) ||
     /[^0-9.]/.test(threshold)) throw new TypeError('Invalid reCAPTCHA configuration')
   return Object.freeze({
-    publicConfig: Object.freeze({ provider: 'recaptcha', sitekey, action }),
+    publicConfig: Object.freeze({ provider: 'recaptcha', sitekey }),
     async verify (proof, ip) {
       if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
         Object.keys(proof).length !== 1 || !Object.hasOwn(proof, 'token') ||
         typeof proof.token !== 'string' || !proof.token || proof.token.length > 4096) return false
-      const event = { token: proof.token, siteKey: sitekey, expectedAction: action }
+      const event = { token: proof.token, siteKey: sitekey }
       if (isIP(ip)) event.userIpAddress = ip
       try {
         const response = await request('https://recaptchaenterprise.googleapis.com/v1/projects/' + project + '/assessments', {
@@ -37,7 +37,7 @@ export function createRecaptcha (env, request = globalThis.fetch) {
         const score = result?.riskAnalysis?.score
         return result?.tokenProperties?.valid === true &&
           result.tokenProperties.hostname === hostname &&
-          result.tokenProperties.action === action &&
+          (!result.tokenProperties.action || result.tokenProperties.action === action) &&
           typeof score === 'number' && Number.isFinite(score) && score >= Number(threshold) && score <= 1
       } catch { return false }
     }

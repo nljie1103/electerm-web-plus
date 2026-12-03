@@ -49,7 +49,7 @@ if (config.provider === 'tianai') {
   document.head.appendChild(css);
 }
 
-script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : config.provider === 'turnstile' ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' : config.provider === 'hcaptcha' ? 'https://js.hcaptcha.com/1/api.js?render=explicit&onload=plusHCaptchaReady' : config.provider === 'recaptcha' ? 'https://www.google.com/recaptcha/enterprise.js?onload=plusRecaptchaReady&render=explicit&hl=' + (config.language === 'zh' ? 'zh-CN' : 'en') : 'https://static.geetest.com/v4/gt4.js';
+script.src = new URL('js/tac.min.js', config.assetBase).href;
 script.onerror = fail;
 timer = setTimeout(fail, 15000);
 script.onload = () => {
@@ -74,87 +74,9 @@ script.onload = () => {
       const tac = new TAC(tacConfig, {logoUrl: null});
       start.onclick = launch(() => { start.disabled = true; tac.init(); });
       ready();
-    } else if (config.provider === 'tencent') {
-      const captcha = new TencentCaptcha(config.id, res => {
-        if (res && res.ret === 0 && typeof res.ticket === 'string' && !res.ticket.startsWith('trerror') && typeof res.randstr === 'string') {
-          start.disabled = true; send('proof', {ticket: res.ticket, randstr: res.randstr});
-        } else if (res && res.ret === 0) fail();
-      }, {});
-      start.onclick = launch(() => captcha.show());
-      ready();
-    } else if (config.provider === 'turnstile') {
-      const root = document.createElement('div');
-      document.body.appendChild(root);
-      start.onclick = launch(() => {
-        start.disabled = true;
-        turnstile.render(root, {
-          sitekey: config.id, action: config.action, cData: config.cdata,
-          language: config.language === 'zh' ? 'zh-cn' : 'en',
-          callback: token => {
-            if (typeof token !== 'string' || !token) return fail();
-            send('proof', {token});
-          },
-          'error-callback': fail,
-          'expired-callback': fail,
-          'timeout-callback': fail
-        });
-      });
-      ready();
-    } else if (config.provider === 'hcaptcha') {
-      const root = document.createElement('div');
-      document.body.appendChild(root);
-      start.onclick = launch(() => {
-        start.disabled = true;
-        hcaptcha.render(root, {
-          sitekey: config.id,
-          hl: config.language === 'zh' ? 'zh-CN' : 'en',
-          callback: token => {
-            if (typeof token !== 'string' || !token) return fail();
-            send('proof', {token});
-          },
-          'error-callback': fail,
-          'expired-callback': fail,
-          'chalexpired-callback': fail
-        });
-      });
-      if (typeof window.hcaptcha?.render === 'function') ready();
-    } else if (config.provider === 'recaptcha') {
-      const root = document.createElement('div');
-      document.body.appendChild(root);
-      start.onclick = launch(() => {
-        start.disabled = true;
-        grecaptcha.enterprise.render(root, {
-          sitekey: config.id, action: config.action,
-          callback: token => {
-            if (typeof token !== 'string' || !token) return fail();
-            send('proof', {token});
-          },
-          'error-callback': fail,
-          'expired-callback': fail
-        });
-      });
-      if (typeof window.grecaptcha?.enterprise?.render === 'function') ready();
-    } else if (config.provider === 'geetest') {
-      initGeetest4({captchaId: config.id, product: 'bind', protocol: 'https://', language: config.language === 'zh' ? 'zho' : 'eng'}, captcha => {
-        captcha.onReady(ready);
-        captcha.onSuccess(() => {
-          const v = captcha.getValidate();
-          if (!v) return fail();
-          const proof = {};
-          for (const k of ['lot_number','captcha_output','pass_token','gen_time']) {
-            if (typeof v[k] !== 'string' || !v[k]) return fail();
-            proof[k] = v[k];
-          }
-          start.disabled = true; send('proof', proof);
-        });
-        captcha.onError(fail);
-        start.onclick = launch(() => captcha.showCaptcha());
-      });
     } else fail();
   } catch { fail(); }
 };
-if (config.provider === 'hcaptcha') window.plusHCaptchaReady = () => { if (typeof start.onclick === 'function') ready(); };
-if (config.provider === 'recaptcha') window.plusRecaptchaReady = () => { if (typeof start.onclick === 'function') ready(); };
 document.head.appendChild(script);
 </script></body></html>`
 }
@@ -174,7 +96,7 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
         handlers.current.onRefresh()
       } else if (event.data.kind === 'error') {
         setFailed(true)
-        handlers.current.onError()
+        handlers.current.onError(event.data.proof)
       } else if (event.data.kind === 'proof' && event.data.proof && typeof event.data.proof === 'object') {
         handlers.current.onProof(event.data.proof)
       }
@@ -191,11 +113,25 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
       window.removeEventListener('message', receive)
     }
   }, [nonce, challenge.type])
-  const doc = useMemo(() => frameDocument(challenge, nonce, lang), [challenge, nonce, lang])
+  const local = challenge.type === 'tianai'
+  const doc = useMemo(() => local ? frameDocument(challenge, nonce, lang) : undefined, [challenge, nonce, lang, local])
+  const hosted = window.et.basePath + '/plus-captcha/frame.html'
+  const initFrame = () => {
+    if (local) return
+    frame.current?.contentWindow?.postMessage({
+      kind: 'plus-captcha-init',
+      provider: challenge.type,
+      id: challenge.captchaAppId || challenge.captchaId || challenge.sitekey,
+      action: challenge.action,
+      cdata: challenge.cdata,
+      nonce,
+      language: lang
+    }, ['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? window.location.origin : '*')
+  }
   return (
     <>
-      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
-      {verified && <span role='status'>{lang === 'zh' ? '已提交验证数据，请登录' : 'Verification data ready; sign in'}</span>}
+      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={['turnstile', 'hcaptcha', 'recaptcha'].includes(challenge.type) ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} src={local ? undefined : hosted} srcDoc={doc} onLoad={initFrame} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
+      {verified && <span role='status'>{lang === 'zh' ? '已取得验证数据，等待服务端核验' : 'Verification data ready; server verification pending'}</span>}
       {failed && <Button block onClick={onRefresh}>{refreshLabel}</Button>}
     </>
   )

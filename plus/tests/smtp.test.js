@@ -84,3 +84,12 @@ test('SMTP test endpoint uses saved revision, a valid session and a bounded send
   assert.equal((await post(path, { revision: 1 }, await login())).status, 429)
   assert.equal(calls, 1)
 })
+
+test('SMTP error messages distinguish configuration, DNS, refused port and authentication without exposing details', async () => {
+  const { smtpFailure } = await import('../security/smtp.js')
+  assert.equal(smtpFailure({ code: 'ESOCKET', message: 'connect ECONNREFUSED' }), 'smtp-refused')
+  assert.equal(smtpFailure({ code: 'EAUTH', responseCode: 535 }), 'smtp-auth')
+  assert.equal(smtpFailure({ code: 'EDNS' }), 'smtp-dns')
+  assert.equal(smtpFailure({ message: 'Invalid SMTP_PORT' }), 'smtp-config')
+  assert.equal(smtpFailure({ message: 'certificate expired' }), 'smtp-tls')
+})
