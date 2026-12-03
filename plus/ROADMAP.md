@@ -523,3 +523,18 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   subsystem connections, directory listing, downloads, non-overwriting
   uploads, deletion and repeated operations when the remote shell is
   refused. 261 Node tests and production Vite build passed.
+
+## v6.0.6-plus.64 — Native view-only bookmark interaction
+
+- Project the actual authorized SSH and SFTP capabilities into the native
+  bookmark list. View-only bookmarks show a visible localized badge and
+  disabled cursor/interaction, and are not selectable in bulk connect.
+- Guard single click, double click, keyboard activation, central bookmark
+  opening and group/bulk connection; keep existing server ACL enforcement.
+  Administrator behavior is unchanged. SFTP-only bookmarks remain labeled
+  SFTP and cannot start an unsupported native SSH session.
+- Chromium acceptance with synthetic viewer and connect accounts verified
+  the visible badge, no terminal tabs or requests from blocked activation,
+  HTTP 403 for direct connection attempts, and restored interactivity
+  after permission is granted and the renderer is refreshed.
+- 262 Node tests and production Vite build passed.

@@ -16,11 +16,32 @@ export function integrateNativeSettings (root) {
       ["  const buttons = []", "  const buttons = []\n  if (window.et.memberNativePreview) {\n    if (isGroup) return staticList ? <FolderOpenOutlined onClick={handleOpenAll} /> : null\n    return item.plusCanEdit ? <EditOutlined title={e('edit')} className='edit-icon' onClick={handleEditItem} /> : null\n  }"]
     ]],
     ["components/tree-list/tree-list.jsx", [
+      ["    if (bookmark) {\n      (act || this.props.onClickItem)(bookmark)", "    if (bookmark) {\n      if (window.et.memberNativePreview && (this.props.staticList ? !bookmark.plusCanConnect : !bookmark.plusCanEdit)) return\n      (act || this.props.onClickItem)(bookmark)"],
+      ["    if (bookmark) {\n      onDoubleClickItem(bookmark)", "    if (bookmark) {\n      if (window.et.memberNativePreview && !bookmark.plusCanConnect) return\n      onDoubleClickItem(bookmark)"],
       ["  editItem = (e, item, isGroup) => {\n    e.stopPropagation()", "  editItem = (e, item, isGroup) => {\n    e.stopPropagation()\n    if (window.et.memberNativePreview && (isGroup || !item.plusCanEdit)) return"],
       ["              : this.renderNewButtons()", "              : window.et.memberNativePreview ? null : this.renderNewButtons()"]
     ]],
     ["components/tree-list/tree-list-item.jsx", [
+      ["    prevProps.item.id === nextProps.item.id &&", "    prevProps.item.id === nextProps.item.id &&\n    prevProps.item.plusCanConnect === nextProps.item.plusCanConnect &&\n    prevProps.item.plusHasSftp === nextProps.item.plusHasSftp &&\n    prevProps.item.plusCanEdit === nextProps.item.plusCanEdit &&"],
+      ["  const cls = classnames(", "  const member = window.et.memberNativePreview && !isGroup\n  const viewOnly = member && !item.plusCanConnect && !item.plusHasSftp && !item.plusCanEdit && !item.plusCanDelete\n  const disabled = member && (props.staticList ? !item.plusCanConnect : !item.plusCanEdit)\n  const permissionLabel = member && !item.plusCanConnect\n    ? (item.plusHasSftp ? 'SFTP' : viewOnly ? (window.store.config.language === 'zh_cn' ? '仅查看' : 'View only') : (window.store.config.language === 'zh_cn' ? '禁止连接' : 'No connection'))\n    : ''\n  const cls = classnames("],
+      ["      'is-category': isGroup,", "      'is-category': isGroup,\n      'plus-bookmark-disabled': disabled,"],
+      ["    onClick: onSelect,", "    onClick: disabled ? undefined : onSelect,\n    'aria-disabled': disabled ? true : undefined,"],
+      ["        <span className='elli'>{titleHighlight}</span>", "        <span className='elli'>{titleHighlight}</span>\n        {permissionLabel && <span className='plus-bookmark-permission' title={permissionLabel}>{permissionLabel}</span>}"],
       ["    draggable: true,", "    draggable: !window.et.memberNativePreview,"]
+    ]],
+    ["store/setting.js", [
+      ["    const bookmarks = store.bookmarks\n    const item = copy(", "    const bookmarks = store.bookmarks\n    if (window.et.memberNativePreview && !bookmarks.find(it => it.id === id)?.plusCanConnect) return\n    const item = copy("]
+    ]],
+    ["components/sidebar/bookmark-select.jsx", [
+      ["  const openBookmark = (item) => {", "  const openBookmark = (item) => {\n    if (window.et.memberNativePreview && !item.plusCanConnect) return"]
+    ]],
+    ["components/bookmark-form/tree-select.jsx", [
+      ["function buildData (bookmarks, bookmarkGroups, searchText = '') {", "function buildData (bookmarks, bookmarkGroups, searchText = '', type) {"],
+      ["      title: createTitleWithTag(x)", "      title: createTitleWithTag(x),\n      ...(window.et.memberNativePreview && { disabled: type === 'delete' || !x.plusCanConnect, disableCheckbox: type === 'delete' || !x.plusCanConnect })"],
+      ["buildData(bookmarks, bookmarkGroups, searchText), [bookmarks, bookmarkGroups, searchText, refreshKey]", "buildData(bookmarks, bookmarkGroups, searchText, type), [bookmarks, bookmarkGroups, searchText, refreshKey, type]"]
+    ]],
+    ["components/tree-list/tree-list.styl", [
+      [".tree-item-title\n  flex-grow 1", "// Member-only permissions: keep the label visible beside truncated names.\n.tree-item.plus-bookmark-disabled\n  cursor not-allowed\n  opacity .65\n  &:hover\n    cursor not-allowed\n    background transparent\n    color inherit\n  .tree-item-title\n    cursor not-allowed\n.plus-bookmark-permission\n  font-size 10px\n  line-height 16px\n  padding 0 4px\n  margin-left 5px\n  border 1px solid currentColor\n  border-radius 3px\n  opacity .9\n.tree-item-title\n  flex-grow 1"]
     ]],
     ["components/bookmark-form/index.jsx", [
       ["            {this.renderAIButton(isNew)}\n            {this.renderCopy()}", "            {!window.et.memberNativePreview && this.renderAIButton(isNew)}\n            {!window.et.memberNativePreview && this.renderCopy()}"],

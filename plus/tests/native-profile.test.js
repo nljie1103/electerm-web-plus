@@ -42,3 +42,13 @@ test('native personal settings and data are isolated, durable and deny shared mu
   assert.equal(store.config('alice').theme, 'defaultLight')
   assert.equal((await rpc('alice', 'dbAction', ['quickCommands', 'findOne', { _id: 'private-cmd' }])).name, 'Alice only')
 })
+
+test('native bookmark projection distinguishes SSH, view-only and SFTP-only permissions', () => {
+  const { bookmarks } = nativeBookmarkProjection({ bookmarks: [
+    { id: 'ssh', resourceId: 'a', terminal: true, sftp: [] },
+    { id: 'view', resourceId: 'b', terminal: false, sftp: [] },
+    { id: 'file', resourceId: 'c', terminal: false, sftp: ['sftp:list'] }
+  ], groups: [] })
+  assert.deepEqual(bookmarks.map(x => [x.plusCanConnect, x.plusHasSftp, x.plusCanEdit]), [[true, false, false], [false, false, false], [false, true, false]])
+  assert.equal(bookmarks[2].enableSftp, false)
+})
