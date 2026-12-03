@@ -16,7 +16,7 @@ const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 
 const fields = new Set([
   'ENABLE_IP_WHITELIST', 'IP_WHITELIST', 'CAPTCHA_TYPE', 'ENABLE_EMAIL_2FA', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER',
   'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'ENABLE_TOTP', 'TOTP_SECRET',
-  'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
+  'TENCENT_REGION', 'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
   'GEETEST_ID', 'GEETEST_KEY', 'TIANAI_TYPE', 'TIANAI_MODE', 'MFA_MODE', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME', 'HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_PROJECT_ID', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_API_KEY', 'RECAPTCHA_HOSTNAME', 'RECAPTCHA_MIN_SCORE'
 ])
 export const managedSecurityFields = Object.freeze([...fields])
@@ -27,6 +27,7 @@ function validate (value, legacy = false) {
     if (!(fields.has(key) || (legacy && key === 'TIANAI_URL')) || typeof v !== 'string' || v.length > 4096 || [0, 10, 13].some(code => v.includes(String.fromCharCode(code)))) {
       throw new TypeError('Invalid settings field')
     }
+    if (key === 'TENCENT_REGION' && !['cn', 'intl'].includes(v)) throw new TypeError('Invalid Tencent region')
     if (key === 'TIANAI_TYPE') parseTianaiTypes(v)
     if (key === 'TIANAI_MODE') parseTianaiMode(v)
     if (key === 'MFA_MODE') parseMfaMode(v)

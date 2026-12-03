@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Spin } from 'antd'
 
 let loadingSdk
-function loadSdk () {
+let loadedRegion
+function loadSdk (region) {
   window.__plusNativeCaptchaLoaded = true
-  if (typeof window.TencentCaptcha === 'function') return Promise.resolve(window.TencentCaptcha)
+  if (!['cn', 'intl'].includes(region)) return Promise.reject(new Error('Invalid Tencent region'))
+  if (loadedRegion && loadedRegion !== region) return Promise.reject(new Error('tencent-region-reload'))
+  if (loadedRegion === region && typeof window.TencentCaptcha === 'function') return Promise.resolve(window.TencentCaptcha)
   if (loadingSdk) return loadingSdk
+  loadedRegion = region
   loadingSdk = new Promise((resolve, reject) => {
     const script = document.createElement('script')
     const fail = () => {
@@ -15,7 +19,7 @@ function loadSdk () {
     }
     const timer = setTimeout(fail, 15000)
     script.async = true
-    script.src = 'https://turing.captcha.qcloud.com/TJCaptcha.js'
+    script.src = region === 'intl' ? 'https://ca.turing.captcha.qcloud.com/TJNCaptcha-global.js' : 'https://turing.captcha.qcloud.com/TJCaptcha.js'
     script.onerror = fail
     script.onload = () => {
       if (typeof window.TencentCaptcha !== 'function') return fail()
@@ -23,7 +27,7 @@ function loadSdk () {
       resolve(window.TencentCaptcha)
     }
     document.head.appendChild(script)
-  }).catch(err => { loadingSdk = null; throw err })
+  }).catch(err => { loadingSdk = null; loadedRegion = null; throw err })
   return loadingSdk
 }
 export default function TencentCaptcha ({ challenge, lang, disabled, onProof, onError }) {
@@ -43,7 +47,7 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
       setBusy(false)
       callbacks.current.onError(code)
     }
-    loadSdk().then(SDK => {
+    loadSdk(challenge.tencentRegion ?? 'cn').then(SDK => {
       if (disposed || !root.current) return
       widget = new SDK(root.current, challenge.captchaAppId, result => {
         if (disposed || settled) return
@@ -57,7 +61,7 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
         callbacks.current.onProof({ ticket: result.ticket, randstr: result.randstr })
       }, {
         type: 'embed',
-        logo: true,
+        enableAutoCheck: false,
         userLanguage: lang === 'zh' ? 'zh-cn' : 'en',
         ready: () => {
           clearTimeout(timer)
@@ -66,7 +70,7 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
       })
       timer = setTimeout(() => fail('tencent-1002'), 20000)
       widget.show()
-    }).catch(() => fail('tencent-1001'))
+    }).catch(err => fail(err.message === 'tencent-region-reload' ? err.message : 'tencent-1001'))
     return () => {
       disposed = true
       clearTimeout(timer)

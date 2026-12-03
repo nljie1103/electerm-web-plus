@@ -7,7 +7,9 @@ export function validateTencentConfig (config) {
   const { TENCENT_APP_ID: id, TENCENT_APP_SECRET: appSecret, TENCENT_SECRET_ID: secretId, TENCENT_SECRET_KEY: secretKey } = config
   if (typeof id !== 'string' || id.length > 15 || !id || /[^0-9]/.test(id) || !Number.isSafeInteger(Number(id)) || +id < 1 ||
     ![appSecret, secretId, secretKey].every(value => nonempty(value, 256))) throw new TypeError('Invalid Tencent CAPTCHA configuration')
-  return { id, appSecret, secretId, secretKey }
+  const region = config.TENCENT_REGION ?? 'cn'
+  if (!['cn', 'intl'].includes(region)) throw new TypeError('Invalid Tencent CAPTCHA region')
+  return { id, appSecret, secretId, secretKey, region }
 }
 const geetestFields = ['lot_number', 'captcha_output', 'pass_token', 'gen_time']
 
@@ -38,17 +40,17 @@ export function createGeeTest (config, request = globalThis.fetch) {
 }
 
 export async function createTencent (config, suppliedClient) {
-  const { id, appSecret, secretId, secretKey } = validateTencentConfig(config)
+  const { id, appSecret, secretId, secretKey, region } = validateTencentConfig(config)
   const client = suppliedClient || await (async () => {
     const { default: sdk } = await import('tencentcloud-sdk-nodejs-captcha')
     return new sdk.captcha.v20190722.Client({
       credential: { secretId, secretKey },
       region: '',
-      profile: { httpProfile: { endpoint: 'captcha.tencentcloudapi.com', protocol: 'https:', reqTimeout: 8 } }
+      profile: { httpProfile: { endpoint: region === 'intl' ? 'captcha.intl.tencentcloudapi.com' : 'captcha.tencentcloudapi.com', protocol: 'https:', reqTimeout: 8 } }
     })
   })()
   return Object.freeze({
-    publicConfig: { provider: 'tencent', captchaAppId: id },
+    publicConfig: { provider: 'tencent', captchaAppId: id, tencentRegion: region },
     async verify (proof, peerIp) {
       if (!objectProof(proof) || Object.keys(proof).length !== 2 || !Object.hasOwn(proof, 'ticket') || !Object.hasOwn(proof, 'randstr') || !nonempty(proof.ticket) || !nonempty(proof.randstr, 256) ||
           proof.ticket.startsWith('trerror') || !isIP(peerIp)) return false

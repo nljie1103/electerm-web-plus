@@ -8,7 +8,7 @@
 | 提供商 | 配置字段 | 验证方式 |
 | --- | --- | --- |
 | 天爱 | CAPTCHA_TYPE=tianai，TIANAI_TYPE；主机启动配置 TIANAI_URL、TIANAI_TOKEN | 官方 Java 1.5.6 matching，见 ../tianai/README.md |
-| 腾讯 | CAPTCHA_TYPE=tencent，TENCENT_APP_ID，TENCENT_APP_SECRET，TENCENT_SECRET_ID，TENCENT_SECRET_KEY | 官方 Node.js SDK DescribeCaptchaResult |
+| 腾讯 | CAPTCHA_TYPE=tencent，TENCENT_REGION（cn / intl），TENCENT_APP_ID，TENCENT_APP_SECRET，TENCENT_SECRET_ID，TENCENT_SECRET_KEY | 官方 Node.js SDK DescribeCaptchaResult |
 | 极验 | CAPTCHA_TYPE=geetest，GEETEST_ID，GEETEST_KEY | 官方第四代 HTTPS 服务端二次校验，HMAC-SHA256 sign_token |
 
 腾讯官方客户端接入：https://cloud.tencent.com/document/product/1110/36841
@@ -145,7 +145,7 @@ Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure；后台操作只
 
 正式登录页的字符验证码需要手动点击「验证」，不根据输入长度自动发起请求。服务端严格验证五个字符；长度或内容错误会消耗当前挑战。正常挑战期间不可刷新图片；失败或过期后允许重新获取，若只是供应商脚本加载失败，则重试时复用未过期的服务端挑战。刷新页面会通过短时 HttpOnly 浏览器标识复用原挑战及已经确认的进度，不消耗额外生成资源；清除浏览器标识也不能突破对端和全局限流。每个连接对端每分钟最多生成 8 批挑战，全局每分钟最多生成 60 批，同时最多生成 4 批。共享代理出口可能共享额度。供应商自身的公开组件、配额及重试策略仍由供应商控制。
 
-腾讯使用官方动态 TJCaptcha.js 在真实文档唤起嵌入式挑战，不再使用 opaque-origin 沙箱；与其他直接渲染的商业组件一样，需要信任供应商脚本，登录成功后重载页面。仍拒绝容灾票据和服务端验证失败的票据。后台测试不启用该平台为登录策略。
+腾讯根据账号所属站点使用官方动态 TJCaptcha.js 或 TJNCaptcha-global.js 在真实文档唤起嵌入式挑战，不再使用 opaque-origin 沙箱；与其他直接渲染的商业组件一样，需要信任供应商脚本，登录成功后重载页面。仍拒绝容灾票据和服务端验证失败的票据。后台测试不启用该平台为登录策略。
 
 ### 字符复杂度及原生组件
 

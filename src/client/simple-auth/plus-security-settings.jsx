@@ -182,12 +182,22 @@ export default function SecuritySettings () {
         {id === 'tencent'
           ? (
             <>
+              <div className='plus-security-field'>
+                <label htmlFor='plus-tencent-region'>{t('Tencent Cloud account region', '腾讯云账号所属站点')}</label>
+                <Select
+                  id='plus-tencent-region' aria-label={t('Tencent Cloud account region', '腾讯云账号所属站点')} disabled={busy} value={patch.TENCENT_REGION ?? data.credentialStatus?.TENCENT_REGION?.value ?? 'cn'} onChange={value => update('TENCENT_REGION', value)} options={[
+                    { value: 'cn', label: t('China mainland (cloud.tencent.com)', '中国站（cloud.tencent.com）') },
+                    { value: 'intl', label: t('International (tencentcloud.com)', '国际站（tencentcloud.com）') }
+                  ]}
+                />
+                <span className='plus-security-muted'>{t('Match your account console. Save before testing. Refresh this page if changing regions after loading a Tencent widget.', '必须与申请验证码的账号站点一致。先保存再测试；若已加载腾讯组件后切换站点，请刷新页面。')}</span>
+              </div>
               <h4>{t('CAPTCHA console credentials', '一、验证码控制台凭据')}</h4>
               <div className='plus-security-grid'>{fields.slice(0, 2).map(renderField)}</div>
               <h4>{t('Tencent Cloud API credentials (CAM)', '二、腾讯云 API 凭据（访问管理）')}</h4>
               <p className='plus-security-muted'>{t('The official server-side ticket API also requires a signed request. Use a dedicated least-privilege CAM key.', '腾讯云官方服务端票据核查接口还需 API 签名。请使用仅授权验证码核查的专用子账号密钥。')}</p>
               <div className='plus-security-grid'>{fields.slice(2).map(renderField)}</div>
-              <a href='https://console.cloud.tencent.com/cam/capi' target='_blank' rel='noreferrer'>{t('Open CAM API key management', '前往腾讯云 API 密钥管理')}</a>
+              <a href={(patch.TENCENT_REGION ?? data.credentialStatus?.TENCENT_REGION?.value) === 'intl' ? 'https://console.tencentcloud.com/cam/capi' : 'https://console.cloud.tencent.com/cam/capi'} target='_blank' rel='noreferrer'>{t('Open CAM API key management', '前往腾讯云 API 密钥管理')}</a>
             </>
             )
           : <div className='plus-security-grid'>{fields.map(renderField)}</div>}
@@ -332,6 +342,7 @@ export default function SecuritySettings () {
     clearCaptchaTest()
     const errors = {
       'recaptcha-widget-error': t('Google widget unavailable. Confirm the site key is Website · Checkbox, not Score, the domain is allowed and Google is reachable.', '谷歌组件加载失败。请确认网站密钥类型为 Website · Checkbox（复选框），不是 Score（评分），并检查域名及 Google 网络。'),
+      'tencent-region-reload': t('Tencent SDK region changed. Reload this page before testing.', '腾讯 SDK 所属站点已切换，请刷新当前网页后重新测试。'),
       'tencent-provider-error': t('Tencent rejected or failed to initialize the challenge. Check the Web/App application ID, provider region, domain and AppId authentication settings.', '腾讯未能初始化挑战或拒绝请求。请核对 Web/App 应用 ID、国内/国际站、域名及 AppId 鉴权配置。'),
       'invalid-data': t('Provider rejected request data. Check the site key and permitted domain.', '平台拒绝请求数据，请核对站点密钥、域名白名单。'),
       'network-error': t('Provider network error.', '验证码平台网络连接失败。'),

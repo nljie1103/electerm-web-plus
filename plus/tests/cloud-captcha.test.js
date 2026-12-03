@@ -38,7 +38,7 @@ test('Tencent adapter calls documented official SDK method and rejects fallback 
       return { CaptchaCode: 1, EvilLevel: 0 }
     }
   })
-  assert.deepEqual(adapter.publicConfig, { provider: 'tencent', captchaAppId: '123' })
+  assert.deepEqual(adapter.publicConfig, { provider: 'tencent', captchaAppId: '123', tencentRegion: 'cn' })
   assert.equal(await adapter.verify({ ticket: 'demo-ticket', randstr: 'abc' }, '192.0.2.1'), true)
   assert.equal(await adapter.verify({ ticket: 'trerror-demo', randstr: 'abc' }, '192.0.2.1'), false)
   assert.equal(await adapter.verify({ ticket: 'demo-ticket', randstr: 'abc' }, 'invalid'), false)
@@ -72,4 +72,34 @@ test('Tencent and GeeTest reject malformed IDs and hidden control characters bef
   const adapter = await createTencent(tc, { DescribeCaptchaResult: async () => ({ CaptchaCode: 1 }) })
   assert.equal(await adapter.verify({ ticket: 'ticket', randstr: 'abc\n' }, '192.0.2.1'), false)
   assert.equal(await adapter.verify({ ticket: 'ticket', randstr: 'abc', extra: true }, '192.0.2.1'), false)
+})
+
+test('Tencent international configuration is explicit, validated and public without credentials', async () => {
+  const adapter = await createTencent({ ...tc, TENCENT_REGION: 'intl' })
+  assert.deepEqual(adapter.publicConfig, { provider: 'tencent', captchaAppId: '123', tencentRegion: 'intl' })
+  for (const region of ['', 'global', 'https://example.test']) {
+    await assert.rejects(createTencent({ ...tc, TENCENT_REGION: region }), /Invalid Tencent CAPTCHA region/)
+  }
+})
+
+test('Tencent SDK sends ticket verification to the endpoint matching the configured site', async () => {
+  const { default: sdk } = await import('tencentcloud-sdk-nodejs-captcha')
+  const proto = sdk.captcha.v20190722.Client.prototype
+  const original = proto.DescribeCaptchaResult
+  const endpoints = []
+  proto.DescribeCaptchaResult = async function (args) {
+    endpoints.push(this.endpoint)
+    assert.equal(args.CaptchaAppId, 123)
+    assert.equal(args.CaptchaType, 9)
+    return { CaptchaCode: 1, EvilLevel: 0 }
+  }
+  try {
+    for (const region of ['cn', 'intl']) {
+      const adapter = await createTencent({ ...tc, TENCENT_REGION: region })
+      assert.equal(await adapter.verify({ ticket: 'fixture', randstr: 'fixture' }, '192.0.2.10'), true)
+    }
+    assert.deepEqual(endpoints, ['captcha.tencentcloudapi.com', 'captcha.intl.tencentcloudapi.com'])
+  } finally {
+    proto.DescribeCaptchaResult = original
+  }
 })

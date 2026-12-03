@@ -140,15 +140,16 @@
 
 ## ☁️ 腾讯云验证码
 
-1. 登录腾讯云，按控制台要求完成身份认证、产品开通及套餐确认。
+1. 确认账号所属站点：[中国站](https://console.cloud.tencent.com/captcha) 或 [国际站](https://console.tencentcloud.com/captcha)。按所属站点开通产品、核实套餐，并在 Electerm 的「腾讯云账号所属站点」选择对应选项。国际站与中国站的 AppId 和 API 凭据不能混用。
 2. 进入验证码控制台，创建面向 Web 的验证码应用，设置实际业务场景和域名白名单。
 3. 在验证码列表复制 CaptchaAppId 和 AppSecretKey。
 4. 打开 [访问管理 CAM 用户列表](https://console.cloud.tencent.com/cam/user)，新建专用子用户，授权仅验证码服务所需权限。腾讯官方票据校验指南推荐 QcloudCaptchaFullAccess 策略；有条件可进一步限制必要 API。不要使用主账号全权密钥。进入 [API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建该子用户的 SecretId、SecretKey，复制并安全保存。
-5. 在项目中填写全部四项，保存但不启用。单独测试腾讯云验证码，确认服务端通过。
+5. 在项目中选择账号所属站点并填写全部四项，保存但不启用。单独测试腾讯云验证码，确认服务端通过。
 6. 如需每次出现图形滑块，在同一个 CaptchaAppId 的验证管理 → 安全配置中选择始终验证/关闭智能免验证与无感验证，并选择滑块拼图。保存后等待平台配置生效。客户端类型必须为 Web/App、不能是小程序；确保不是国际站独立应用 ID 与中国站 SDK 混用。当前尚不支持 CaptchaAppId 强制加密鉴权（aidEncrypted），不要在该接入模式启用它。
 
 | 控制台字段 | 项目配置 |
 |:---|:---|
+| 账号所属站点 | `TENCENT_REGION`（cn / intl） |
 | CaptchaAppId（数字） | `TENCENT_APP_ID` |
 | AppSecretKey（秘密） | `TENCENT_APP_SECRET` |
 | API SecretId | `TENCENT_SECRET_ID` |
@@ -156,7 +157,7 @@
 
 验证码控制台只生成 CaptchaAppId 和 AppSecretKey 两项。SecretId 与 SecretKey 不是重复字段，而是调用官方云 API 的签名凭据，须在访问管理（CAM）中另外创建。项目界面将这两组凭据分开显示；建议使用专用最小权限子账号。
 
-CaptchaAppId 不等于腾讯云账号 APPID。官方 SDK 可能依据平台设置返回正常票据而无需互动，项目无法从票据推断人是否实际拖动滑块。若明确要求每次交互，必须核实同一 AppId 的策略；项目仍拒绝容灾票据、错误回调和未通过服务端核查的票据。当前使用官方中国站 SDK 端点 `captcha.tencentcloudapi.com` 的 `DescribeCaptchaResult`，不要将仅适用于其他接口或国际站的配置直接混用。代理部署时 UserIp 取直接连接对端，必须现场核实票据验证是否适用该网络拓扑。
+CaptchaAppId 不等于腾讯云账号 APPID。官方 SDK 可能依据平台设置返回正常票据而无需互动，项目无法从票据推断人是否实际拖动滑块。若明确要求每次交互，必须核实同一 AppId 的策略；项目仍拒绝容灾票据、错误回调和未通过服务端核查的票据。项目按 TENCENT_REGION 选择前后端官方接口。中国站使用 TJCaptcha.js 与 captcha.tencentcloudapi.com；国际站使用 https://ca.turing.captcha.qcloud.com/TJNCaptcha-global.js 与 captcha.intl.tencentcloudapi.com。两者均调用 DescribeCaptchaResult。保留始终验证与拦截策略托管；项目明确禁用自动勾选。切换所属站点保存后，如当前页面已加载旧 SDK，请刷新网页再测试。代理部署时 UserIp 取直接连接对端，必须现场核实票据验证是否适用该网络拓扑。
 
 [快速入门](https://cloud.tencent.com/document/product/1110/36839) · [操作指南](https://cloud.tencent.com/document/product/1110/36831) · [服务端 API](https://cloud.tencent.com/document/api/1110/36926) · [票据核查及 CAM 授权](https://cloud.tencent.com/document/product/1110/75489) · [不弹出验证码的排查](https://cloud.tencent.com/document/faq/1110/36828)
 
@@ -210,3 +211,5 @@ CaptchaAppId 不等于腾讯云账号 APPID。官方 SDK 可能依据平台设�
 紧急恢复时，可在受控主机停止服务、备份配置，并使用 `PLUS_SECURITY_RECOVERY=1` 暂时忽略持久化安全设置。必须先准备已验证的强密码及可用的启动环境策略，限制入口为可信网络；修复配置后取消恢复模式并重启。恢复模式不会提供安全设置后台，不应删除原数据库或密钥。
 
 [返回项目首页](../../README.md) · [接入与验收](README.md)
+
+腾讯国际站：[Web 接入](https://www.tencentcloud.com/zh/document/product/1159/49680) · [票据核查](https://www.tencentcloud.com/zh/document/api/1159/50367) · [JS 迁移指引](https://www.tencentcloud.com/zh/document/product/1159/73397)。

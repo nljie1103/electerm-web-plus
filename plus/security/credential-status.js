@@ -7,7 +7,7 @@ const commercial = Object.freeze({
   recaptcha: ['RECAPTCHA_PROJECT_ID', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_API_KEY', 'RECAPTCHA_HOSTNAME', 'RECAPTCHA_MIN_SCORE']
 })
 const secrets = new Set(['TENCENT_APP_SECRET', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_API_KEY', 'SMTP_PASS', 'TOTP_SECRET', 'TIANAI_TOKEN'])
-const fields = [...Object.values(commercial).flat(), 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'TOTP_SECRET', 'TIANAI_URL', 'TIANAI_TOKEN']
+const fields = ['TENCENT_REGION', ...Object.values(commercial).flat(), 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'TOTP_SECRET', 'TIANAI_URL', 'TIANAI_TOKEN']
 const present = v => typeof v === 'string' && v.trim().length > 0
 
 export function credentialStatus (bootstrap, saved) {
