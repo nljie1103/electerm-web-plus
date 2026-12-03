@@ -160,11 +160,10 @@ test('browser combination preserves verified parts across an independent failure
   assert.equal((await verify(google, { token: 'fixture-g' })).status, 200)
   assert.equal((await get({ captchaId: first.id, retryPart: 'hcaptcha' })).status, 409)
   assert.equal((await get({ captchaId: first.id, retryPart: 'image' }, 'other-browser')).status, 410)
-  const resumed = (await get()).body
-  assert.deepEqual(resumed.verifiedParts, ['hcaptcha', 'recaptcha'])
-  assert.deepEqual(resumed.failedParts, ['image'])
   assert.equal(await mfa.verifyCaptcha(req({ captchaId: first.id, captchaReceipt: first.id }), Date.now()), false)
-  const replacement = (await get({ captchaId: first.id, retryPart: 'image' })).body.part
+  const retried = (await get({ captchaId: first.id, retryPart: 'image' })).body
+  assert.deepEqual(retried.verifiedParts, ['hcaptcha', 'recaptcha'])
+  const replacement = retried.part
   assert.notEqual(replacement.id, image.id)
   assert.equal(renders, 2)
   assert.equal((await verify(image, 'ABCD2')).status, 409)
@@ -205,17 +204,16 @@ test('automatic Turnstile success and local expiry do not expire other waiting w
     assert.equal(first.partExpiresInMs.turnstile, 300000)
     assert.equal(first.receipt, undefined)
     now += 121000
-    const middle = await get()
-    assert.equal(middle.id, c.id)
-    assert.deepEqual(middle.verifiedParts, ['turnstile'])
-    assert.deepEqual(middle.failedParts, ['image'])
     assert.equal((await verify(image, 'ABCD2')).status, 422)
-    assert.equal((await verify(google, { token: 'google-first' })).status, 200)
+    const middle = await verify(google, { token: 'google-first' })
+    assert.equal(middle.status, 200)
+    assert.deepEqual(middle.verifiedParts, ['turnstile', 'recaptcha'])
+    assert.deepEqual(middle.failedParts, ['image'])
     now += 180000
-    const later = await get()
+    const later = await get({ captchaId: c.id, retryPart: 'image' })
     assert.deepEqual(later.verifiedParts, ['recaptcha'])
     assert.ok(later.failedParts.includes('turnstile'))
-    const newImage = (await get({ captchaId: c.id, retryPart: 'image' })).part
+    const newImage = later.part
     assert.equal((await verify(newImage, 'ABCD2')).status, 200)
     const newCf = (await get({ captchaId: c.id, retryPart: 'turnstile' })).part
     assert.equal((await verify(newCf, { token: 'cf-first' })).status, 422)
@@ -258,4 +256,30 @@ test('Tianai all-required waiting parts start independently after long idle', as
     assert.deepEqual(rotate.verifiedParts, ['tianai:SLIDER'])
     assert.deepEqual(generated, ['SLIDER', 'ROTATE'])
   } finally { Date.now = realNow }
+})
+
+test('refresh discards ALTCHA, Tianai and commercial verification receipts and partial progress', async () => {
+  for (const type of ['altcha', 'tianai', 'recaptcha', 'recaptcha,altcha']) {
+    const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: type }, {
+      altchaProvider: { generate: async () => ({}), verify: async () => true },
+      tianaiProvider: { generate: async () => ({ id: 'fixture', data: { type: 'SLIDER' } }), verify: async () => true },
+      cloudProviders: { recaptcha: { publicConfig: {}, verify: async () => true } }
+    })
+    let data
+    const get = async (body = {}) => {
+      await mfa.challenge(req(body), { json: v => { data = v } }, 'fixture-browser')
+      return data
+    }
+    const first = await get()
+    const part = type === 'tianai' ? (await get({ captchaId: first.id, retryPart: 'tianai' })).part : first.challenges?.[0] || first
+    const result = await mfa.verifyCaptchaPart(req({ captchaId: first.id, part: part.type, partId: part.id, proof: { token: 'fixture-token' } }), Date.now())
+    assert.equal(result.status, 200)
+    const next = await get()
+    assert.notEqual(next.id, first.id, type)
+    assert.deepEqual(next.verifiedParts, [])
+    assert.equal(next.receipt, undefined)
+    assert.equal(await mfa.verifyCaptcha(req({ captchaId: first.id, captchaReceipt: result.receipt }), Date.now()), false)
+    assert.notEqual((await mfa.verifyCaptchaPart(req({ captchaId: first.id, part: part.type, partId: part.id, proof: {} }), Date.now())).status, 200)
+    if (type === 'tianai') assert.equal(next.challenges[0].deferred, true)
+  }
 })

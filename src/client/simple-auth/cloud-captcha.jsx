@@ -71,7 +71,7 @@ script.onload = () => {
         if (id !== config.tianai.id || !track || typeof track !== 'object') return fail();
         send('proof', track);
       };
-      const tac = new TAC(tacConfig, {logoUrl: null});
+      const tac = new TAC(tacConfig, {logoUrl: new URL('images/logo.png', config.assetBase).href});
       ready();
       launch(() => tac.init())();
     } else fail();

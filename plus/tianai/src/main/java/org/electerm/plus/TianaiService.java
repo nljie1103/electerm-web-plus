@@ -37,6 +37,13 @@ public final class TianaiService {
             .expire("WORD_IMAGE_CLICK", TTL).expire("POW", TTL);
         for (String type : Set.of("SLIDER", "ROTATE", "CONCAT", "WORD_IMAGE_CLICK")) {
             builder.addResource(type, new Resource("classpath", "META-INF/cut-image/resource/1.jpg"));
+            for (int i = 1; i <= 16; i++) {
+                String resource = "plus-backgrounds/background-%02d.jpg".formatted(i);
+                if (TianaiService.class.getClassLoader().getResource(resource) == null) {
+                    throw new IllegalStateException("Missing built-in Tianai background: " + resource);
+                }
+                builder.addResource(type, new Resource("classpath", resource));
+            }
         }
         captcha = builder.build();
     }

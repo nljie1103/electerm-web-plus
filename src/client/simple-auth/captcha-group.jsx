@@ -83,7 +83,7 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                       <button type='button' className='plus-tianai-waiting' disabled={disabled || !progress?.retryPart || !!progress?.pending || !!progress?.retrying || progress?.retryAt > Date.now()} onClick={() => progress.retryPart(answerKey(part))}>
                         <span className='plus-tianai-waiting-icon'>{progress?.retrying === answerKey(part) ? <LoadingOutlined spin /> : <SafetyOutlined />}</span>
                         <span className='plus-tianai-waiting-text'>{progress?.retrying === answerKey(part) ? (lang === 'zh' ? '正在加载验证…' : 'Loading verification…') : (lang === 'zh' ? '点击进行验证' : 'Click to verify')}</span>
-                        <small>TIANAI</small>
+                        <span className='plus-tianai-brand'><img alt='' src={window.et.basePath + '/plus-tianai/tac/images/logo.png'} /><small>TIANAI</small></span>
                       </button>
                       )
                     : part.type === 'image'

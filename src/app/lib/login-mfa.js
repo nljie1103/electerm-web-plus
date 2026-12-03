@@ -174,11 +174,16 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     clean(captchas, now)
     clean(requests, now)
     const ip = req.socket.remoteAddress
-    // Refreshing the page or repeatedly requesting a challenge in the same
-    // browser must not spend another provider challenge or render another PNG.
+    // A new page may reuse an unverified challenge to avoid generation
+    // abuse, but must never restore completed proofs or a login receipt.
+    // Per-part retries take the separate branch above.
     if (browserKey) {
-      for (const entry of captchas.values()) {
+      for (const [oldId, entry] of captchas) {
         if (entry.browserKey !== browserKey || !bound(entry, req, now)) continue
+        if (entry.receipt || entry.verified?.size || entry.verifying) {
+          captchas.delete(oldId)
+          continue
+        }
         expireParts(entry, now)
         return res.json({
           ...entry.publicData,
@@ -186,8 +191,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
           waiting: entry.idle === true,
           verifiedParts: [...(entry.verified || [])],
           failedParts: [...(entry.failed || [])],
-          ...partState(entry, now),
-          ...(entry.receipt ? { receipt: entry.receipt } : {})
+          ...partState(entry, now)
         })
       }
       if (issuing.has(browserKey)) return res.set('Retry-After', '1').sendStatus(429)

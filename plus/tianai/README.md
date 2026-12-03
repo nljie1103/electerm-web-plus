@@ -49,11 +49,26 @@ Java 地址和共享密钥为主机专用启动配置，不提供浏览器编辑
 在仓库根目录运行：
 
 ```sh
-docker build -t electerm-plus-tianai:1.0.0 plus/tianai
+docker build -t electerm-plus-tianai:1.0.1 plus/tianai
 docker network create --internal electerm-plus-internal
 umask 077
 printf 'TIANAI_TOKEN=%s\n' "$(openssl rand -hex 32)" > tianai.env
-docker run -d --name tianai --network electerm-plus-internal --restart unless-stopped --memory 512m --cap-drop ALL --security-opt no-new-privileges --env-file tianai.env electerm-plus-tianai:1.0.0
+docker run -d --name tianai --network electerm-plus-internal --restart unless-stopped --memory 512m --cap-drop ALL --security-opt no-new-privileges --env-file tianai.env electerm-plus-tianai:1.0.1
 ```
 
 Electerm 容器需要同时连接原网络和 electerm-plus-internal，并在创建时使用同一 env 文件以及 `TIANAI_URL=http://tianai:8081`。不要覆盖已有 env 或共享密钥。Java 服务不要使用 -p 发布端口。先在独立测试中确认服务可生成挑战，再启用天爱。若 Java 服务未部署，界面会提示缺少主机配置。
+
+
+## 本地图片与品牌标志
+
+图形验证码（SLIDER、ROTATE、CONCAT、WORD_IMAGE_CLICK）使用17张本地背景：
+官方依赖自带的 `1.jpg` 加上16张原创程序化插画。资源由 `TACBuilder.addResource`
+注册，仍由官方库随机选图和生成挑战，随机抽取允许偶尔重复。POW 不需要图片。
+插画源文件位于 `src/main/resources/plus-backgrounds`；如需重建，在仓库根目录运行
+`node plus/tianai/generate-backgrounds.mjs`（需要项目依赖）。不请求外部图床。
+
+品牌标志来自固定版本上游文档中列出的官方图片地址：
+https://minio.tianai.cloud/public/static/captcha/images/logo.png
+（30×30 PNG，SHA256：5965f15d408742271464c9b3233ecdf8930427a320c0e61e7bf40df72130e9b0）。
+保留本地副本用于标识天爱服务，不修改品牌所有权；SDK 构建脚本会同步复制它，
+浏览器等待入口和实际挑战均使用本地图片，不请求第三方域名。
