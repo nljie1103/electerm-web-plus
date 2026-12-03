@@ -42,7 +42,11 @@ export default Store => {
       })
       if (res.status === 202) return await res.json()
       if (res.status === 503) return 'emailUnavailable'
-      if (res.status === 401) return 'incorrectPassword'
+      if (res.status === 401) {
+        const detail = await res.json().catch(() => null)
+        const messages = { 'password-invalid': 'incorrectPassword', 'captcha-invalid': 'incorrectCaptcha', 'mfa-invalid': 'incorrectMfa' }
+        return Object.hasOwn(messages, detail?.error) ? messages[detail.error] : credentials?.challengeId ? 'incorrectMfa' : 'loginFailed'
+      }
       if (res.status === 429) return 'tooManyAttempts'
       if (!res.ok) return 'loginFailed'
       if (window.__plusNativeCaptchaLoaded) {

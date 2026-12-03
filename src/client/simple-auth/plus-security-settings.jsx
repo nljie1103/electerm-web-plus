@@ -341,7 +341,7 @@ export default function SecuritySettings () {
   const captchaTestError = code => {
     clearCaptchaTest()
     const errors = {
-      'recaptcha-widget-error': t('Google widget unavailable. Confirm the site key is Website · Checkbox, not Score, the domain is allowed and Google is reachable.', '谷歌组件加载失败。请确认网站密钥类型为 Website · Checkbox（复选框），不是 Score（评分），并检查域名及 Google 网络。'),
+      'recaptcha-widget-error': t('Google widget unavailable. Use the Checkbox key ID, not the Secret key; check key type, domain and network.', '谷歌组件加载失败。请确认复选框站点密钥填写的是密钥详情中的 ID（不是 Secret key），类型为 Website · Checkbox，并检查域名及 Google 网络。'),
       'tencent-region-reload': t('Tencent SDK region changed. Reload this page before testing.', '腾讯 SDK 所属站点已切换，请刷新当前网页后重新测试。'),
       'tencent-provider-error': t('Tencent rejected or failed to initialize the challenge. Check the Web/App application ID, provider region, domain and AppId authentication settings.', '腾讯未能初始化挑战或拒绝请求。请核对 Web/App 应用 ID、国内/国际站、域名及 AppId 鉴权配置。'),
       'invalid-data': t('Provider rejected request data. Check the site key and permitted domain.', '平台拒绝请求数据，请核对站点密钥、域名白名单。'),

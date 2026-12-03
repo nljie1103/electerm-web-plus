@@ -152,11 +152,18 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     if (req.body?.mfaAction !== undefined) return current.sendAlternativeEmail(req, res, now)
     const completing = req.body?.challengeId !== undefined
     const supplied = req.body?.password
-    const valid = completing
-      ? (current.email || current.totp) && current.verify(req, now)
-      : (bypassIp || await current.verifyCaptcha(req, now)) && typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+    // Do not reveal password validity until the configured CAPTCHA passes.
+    // Keep the same failure counters and consume each verified receipt once.
+    let failure
+    if (completing) {
+      if (!(current.email || current.totp) || !current.verify(req, now)) failure = 'mfa-invalid'
+    } else if (!bypassIp && !await current.verifyCaptcha(req, now)) {
+      failure = 'captcha-invalid'
+    } else if (typeof supplied !== 'string' || !timingSafeEqual(password, digest(supplied))) {
+      failure = 'password-invalid'
+    }
     if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
-    if (!valid) {
+    if (failure) {
       const count = (failures.get(ip)?.count || 0) + 1
       const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
       failures.set(ip, { count, retry: now + delay, until: now + 15 * minute })
@@ -165,7 +172,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
         audit('login-failure')
       }
       console.warn('Login failed from', ip)
-      return res.sendStatus(401)
+      return res.status(401).json({ error: failure })
     }
     if (!completing && !bypassIp && (current.email || current.totp)) return current.start(req, res, now)
     if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.sendStatus(503)

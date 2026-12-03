@@ -31,7 +31,9 @@ const en = {
   emailCode: 'Email verification code',
   totpCode: 'Authenticator code',
   emailUnavailable: 'Could not send the email code. Try again later.',
-  incorrectVerification: 'Incorrect or expired credentials or verification. Try again or restart sign-in.',
+  incorrectCaptcha: 'CAPTCHA incorrect or expired. Complete a new verification.',
+  incorrectMfa: 'Two-factor code incorrect or expired. Retry or restart sign-in.',
+  loadingCaptcha: 'Loading verification…',
   backToLogin: 'Back to password sign-in',
 
   brandDesc: 'Free and open-source terminal/SSH/SFTP/Telnet/Serial port/RDP/VNC/Spice client for Linux, macOS, Windows, and Android.',
@@ -77,7 +79,9 @@ const zh = {
   emailCode: '邮箱验证码',
   totpCode: '身份验证器验证码',
   emailUnavailable: '邮件发送失败，请稍后重试。',
-  incorrectVerification: '凭据或验证码错误或过期，请重试或重新登录。',
+  incorrectCaptcha: '验证码错误或已过期，请重新验证。',
+  incorrectMfa: '二次验证码错误或已过期，请重试或重新登录。',
+  loadingCaptcha: '正在加载验证码…',
   backToLogin: '返回密码登录',
 
   brandDesc: '适用于 Linux、macOS、Windows 和 Android 的终端/SSH/SFTP/Telnet/串口/RDP/VNC/Spice 客户端。',

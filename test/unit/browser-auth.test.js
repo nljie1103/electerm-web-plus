@@ -439,3 +439,34 @@ test('CAPTCHA generation limits apply even when cookies are discarded', async t 
   assert.equal(limited.headers.get('retry-after'), '60')
   assert.equal(renders, 8)
 })
+
+test('login distinguishes CAPTCHA from password failure and a rejected password consumes its receipt', async t => {
+  const f = await fixture(t, {
+    mfaOptions: {
+      characterFactory: async () => ({
+        answer: 'ABCD2', publicData: { type: 'image', image: 'fixture' }
+      })
+    }
+  }, { CAPTCHA_TYPE: 'image' })
+  const initial = await f.post('/login-captcha', {})
+  const cookie = initial.headers.get('set-cookie').split(';')[0]
+  const headers = { cookie }
+  const challenge = await initial.json()
+  const rejected = await f.post('/login', { password: 'wrong' }, headers)
+  assert.equal(rejected.status, 401)
+  assert.deepEqual(await rejected.json(), { error: 'captcha-invalid' })
+  const result = await (await f.post('/login-captcha/verify', { captchaId: challenge.id, part: 'image', proof: 'ABCD2' }, headers)).json()
+  const badPassword = await f.post('/login', { password: 'wrong', captchaId: challenge.id, captchaReceipt: result.receipt }, headers)
+  assert.equal(badPassword.status, 401)
+  assert.deepEqual(await badPassword.json(), { error: 'password-invalid' })
+  const replay = await f.post('/login', { password: '1', captchaId: challenge.id, captchaReceipt: result.receipt }, headers)
+  assert.equal(replay.status, 401)
+  assert.deepEqual(await replay.json(), { error: 'captcha-invalid' })
+  const replacement = await (await f.post('/login-captcha', {}, headers)).json()
+  assert.notEqual(replacement.id, challenge.id)
+  assert.deepEqual(replacement.verifiedParts, [])
+  assert.equal(replacement.receipt, undefined)
+  const mfa = await f.post('/login', { challengeId: 'expired' }, headers)
+  assert.equal(mfa.status, 401)
+  assert.deepEqual(await mfa.json(), { error: 'mfa-invalid' })
+})

@@ -89,6 +89,7 @@ export default auto(function Login ({ store }) {
 function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [error, setError] = useState('')
+  const [captchaError, setCaptchaError] = useState('')
   const [captcha, setCaptcha] = useState(null)
   const [captchaAnswer, setCaptchaAnswer] = useState({})
   const [captchaLoading, setCaptchaLoading] = useState(false)
@@ -116,7 +117,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const refreshing = useRef(false)
 
   const t = loginText(lang)
-  const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => setError(''))
+  const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => {})
   const canRefresh = !captchaLoading && Date.now() >= retryAt && retrySeconds === 0 && (captchaLoadFailed || captchaProgress.failed || !captcha)
   useEffect(() => {
     const tick = () => setRetrySeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))
@@ -151,6 +152,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
     if (refreshing.current || Date.now() < retryAt || (force !== true && !canRefresh)) return
     refreshing.current = true
     setCaptchaLoading(true)
+    setCaptchaError('')
     setCaptchaLoadFailed(false)
     setCaptcha(null)
     setCaptchaAnswer({})
@@ -162,7 +164,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
       })
       if (response.status === 429) {
         setRetryAt(Date.now() + Math.max(1, Math.min(60, Number(response.headers.get('Retry-After')) || 60)) * 1000)
-        setError('captchaRateLimited')
+        setCaptchaError('captchaRateLimited')
         setCaptchaLoadFailed(true)
         return
       }
@@ -172,7 +174,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
       setCaptchaAnswer({})
     } catch {
       setCaptchaLoadFailed(true)
-      setError('captchaUnavailable')
+      setCaptchaError('captchaUnavailable')
     } finally {
       refreshing.current = false
       setCaptchaLoading(false)
@@ -229,8 +231,15 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
         setCaptcha(null)
         setCaptchaAnswer({})
       } else if (result) {
-        setError(result === 'incorrectPassword' && (pending || captchaEnabled) ? 'incorrectVerification' : result)
-        if (!pending) { setCaptcha(null); setCaptchaLoadFailed(true) }
+        setError(result)
+        if (!pending && ['incorrectPassword', 'incorrectCaptcha'].includes(result)) {
+          // The verified challenge was consumed (or is invalid). Request one
+          // replacement immediately, subject to the existing server limits.
+          await refreshCaptcha(true)
+        } else if (!pending && result !== 'tooManyAttempts') {
+          setCaptcha(null)
+          setCaptchaLoadFailed(true)
+        }
       }
     } finally {
       submitting.current = false
@@ -311,14 +320,20 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
                 {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
+                {captchaLoading && <Typography.Text type='secondary' role='status'><Spin size='small' /> {t.loadingCaptcha}</Typography.Text>}
                 {captchaEnabled && (
-                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={code => { setCaptchaLoadFailed(true); setError(typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code : code === 'recaptcha-widget-error' ? code : 'captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={code => { setCaptchaLoadFailed(true); setCaptchaError(typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code : code === 'recaptcha-widget-error' ? code : 'captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
           {error && (
             <div id='login-error' role='alert'>
-              <Typography.Text type='danger'>{error === 'recaptcha-widget-error' ? (lang === 'zh' ? '谷歌组件加载失败，请核对 Checkbox 密钥及网络。' : 'Google widget failed. Check the Checkbox key and network.') : /^tencent-10[0-9]{2}$/.test(error) ? (lang === 'zh' ? '腾讯验证码加载失败（' + error.slice(8) + '），请刷新重试。' : 'Tencent verification failed (' + error.slice(8) + '). Retry.') : t[error]}</Typography.Text>
+              <Typography.Text type='danger'>{t[error] || t.loginFailed}</Typography.Text>
+            </div>
+          )}
+          {captchaError && (
+            <div id='captcha-error' role='alert'>
+              <Typography.Text type='danger'>{captchaError === 'recaptcha-widget-error' ? (lang === 'zh' ? '谷歌组件加载失败，请核对 Checkbox 密钥及网络。' : 'Google widget failed. Check the Checkbox key and network.') : /^tencent-10[0-9]{2}$/.test(captchaError) ? (lang === 'zh' ? '腾讯验证码加载失败（' + captchaError.slice(8) + '），请刷新重试。' : 'Tencent verification failed (' + captchaError.slice(8) + '). Retry.') : t[captchaError]}</Typography.Text>
             </div>
           )}
         </div>
