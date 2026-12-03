@@ -2,7 +2,7 @@
 
 登录保护启用后，在环境变量或登录安全设置中选择验证码类型。默认保留原版行为。
 所有启用的验证码均须由服务端验证通过；供应商不可用、票据错误或重复使用时拒绝登录。
-第三方脚本运行在不具备同源权限的独立 iframe 内，不接触终端、登录密码或密钥。
+天爱、腾讯和极验脚本运行在不具备同源权限的独立 iframe 内。Turnstile 的兼容性例外见下文。
 
 | 提供商 | 配置字段 | 验证方式 |
 | --- | --- | --- |
@@ -21,3 +21,23 @@
 腾讯和极验必须配置自己的真实应用凭据及域名，实际供应商域名白名单和 iframe 兼容性
 需要在真实部署域名上验收。代理部署时腾讯 UserIp 当前取可信的直接连接对端，
 不信任客户端可伪造的转发头；请核实供应商对该部署拓扑的要求。
+
+## 多选组合与 Cloudflare Turnstile
+
+CAPTCHA_TYPE 支持逗号分隔的多个提供商，例如 image,tianai,turnstile。
+安全设置支持多选，空选择保存为 none。旧单选配置及单选登录接口保持兼容。
+组合由服务端确定，每个选中提供商都必须验证通过。任何缺项、额外项、失败、过期
+或重复提交都拒绝整个登录；失败后重新生成整组挑战。所有验证码通过后，仍须
+完成密码及已启用的邮箱/TOTP 验证。建议一般只启用一至两种，避免可用性下降。
+
+Turnstile 配置 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY、TURNSTILE_HOSTNAME
+（实际登录域名，不含协议、端口、路径）。官方 Siteverify 必须返回 success=true，
+并匹配 hostname、action=login、cdata=本次挑战 ID。密钥仅服务端使用并加密存储。
+官方文档：https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+
+注意：Chromium 实测官方 Turnstile 脚本在 opaque-origin iframe 中读取顶层 URL 时
+抛出 SecurityError。仅在用户主动启用 Turnstile 时，使用允许同源的独立 iframe，
+该 iframe **不是安全隔离边界**，必须信任官方 Cloudflare 脚本，和常规官方接入一致。
+其他三种第三方/本地 SDK 的 opaque-origin 隔离保持不变。
+官方 dummy widget + Siteverify 测试可通过，但 dummy 响应不含真实 action/cdata；
+因此正式登录配置禁止使用 dummy keys，必须用真实凭据和部署域名验收。

@@ -233,3 +233,15 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   accepted by the actual Java service and production Electerm login succeeded.
   Focused regression 67/67 passed. Cloud provider tests use fixture adapters,
   not live production credentials.
+
+- v6.0.6-plus.25: multi-select CAPTCHA_TYPE (comma-separated), exact
+  provider proof set, all-required verification with atomic challenge
+  consumption, legacy single-provider compatibility, shared login/settings
+  challenge rendering and saved-config testing. Added Cloudflare Turnstile
+  official widget/Siteverify, hostname/action/cdata binding, encrypted
+  secret storage and rejection of official dummy keys in live configuration.
+  Chromium confirmed opaque-origin Turnstile fails with SecurityError;
+  the opt-in Turnstile frame must be same-origin and trusted, not a security
+  boundary. Official dummy widget and Siteverify passed separately in a
+  browser harness, but real hostname/action/cdata acceptance requires actual
+  Cloudflare credentials. Focused regression 70/70 passed.

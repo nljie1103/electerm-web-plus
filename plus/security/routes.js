@@ -1,3 +1,4 @@
+import { parseCaptchaTypes } from '../captcha/types.js'
 import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest } from './smtp.js'
@@ -13,7 +14,6 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   let lastCaptchaTest = 0
   const cookieBinding = req => createHash('sha256').update(req.headers.cookie || '').digest('hex')
   const testPath = '/api/plus/security-settings/captcha-test'
-  const testProviders = new Set(['tianai', 'tencent', 'geetest'])
   app.post(testPath + '/challenge', auth.requireFreshManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
@@ -27,7 +27,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const saved = store.read()
       if (saved.revision !== body.revision) return res.sendStatus(409)
       const effective = { ...bootstrapEnv, ...saved.value }
-      if (!testProviders.has(effective.CAPTCHA_TYPE)) return res.sendStatus(400)
+      if (!parseCaptchaTypes(effective.CAPTCHA_TYPE).length) return res.sendStatus(400)
       mfa = createCaptchaTest(effective)
     } catch {
       return res.sendStatus(503)

@@ -2,17 +2,18 @@ import { useState, useRef } from 'react'
 import { Alert, Button, Checkbox, Input, Modal, QRCode, Select, Space } from 'antd'
 import { Secret, TOTP } from 'otpauth'
 import { SafetyOutlined } from '@ant-design/icons'
-import CloudCaptcha from './cloud-captcha.jsx'
+import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
 const fields = [
-  ['CAPTCHA_TYPE', ['none', 'image', 'slider', 'tianai', 'tencent', 'geetest']],
+  ['CAPTCHA_TYPE', 'captcha-multi'],
   ['TIANAI_TYPE', ['SLIDER', 'ROTATE', 'CONCAT', 'WORD_IMAGE_CLICK', 'POW']],
   ['ENABLE_EMAIL_2FA', ['0', '1']],
   ['SMTP_HOST'], ['SMTP_PORT'], ['SMTP_USER'], ['SMTP_PASS', 'secret'],
   ['SMTP_FROM'], ['AUTH_EMAIL'],
   ['ENABLE_TOTP', ['0', '1']], ['TOTP_SECRET', 'secret'],
   ['TENCENT_APP_ID'], ['TENCENT_SECRET_ID', 'secret'], ['TENCENT_SECRET_KEY', 'secret'],
-  ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret']
+  ['TENCENT_APP_SECRET', 'secret'], ['GEETEST_ID'], ['GEETEST_KEY', 'secret'],
+  ['TURNSTILE_SITE_KEY'], ['TURNSTILE_SECRET_KEY', 'secret'], ['TURNSTILE_HOSTNAME']
 ]
 
 export default function SecuritySettings () {
@@ -23,11 +24,11 @@ export default function SecuritySettings () {
   const [recoveryCodes, setRecoveryCodes] = useState([])
   const [auditEntries, setAuditEntries] = useState(null)
   const [captchaTest, setCaptchaTest] = useState(null)
-  const [captchaProof, setCaptchaProof] = useState(null)
+  const [captchaProof, setCaptchaProof] = useState({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
-  const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof(null) }
+  const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof({}) }
   const clearDraft = () => { setPatch({}); setTotpProof(''); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
@@ -81,7 +82,7 @@ export default function SecuritySettings () {
   }
   const update = (key, value) => setPatch(previous => ({ ...previous, [key]: value }))
   const edit = (key, kind, enabled) => {
-    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (Array.isArray(kind) ? kind[0] : ''))
+    if (enabled) update(key, kind === 'secret' ? '' : data.settings[key] ?? (kind === 'captcha-multi' ? 'none' : Array.isArray(kind) ? kind[0] : ''))
     else {
       setPatch(previous => {
         const next = { ...previous }
@@ -132,7 +133,7 @@ export default function SecuritySettings () {
     const challenge = captchaTest
     const proof = captchaProof
     clearCaptchaTest()
-    const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: proof })
+    const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
     setMessage(response.ok
       ? { type: 'success', text: t('Provider server verified the CAPTCHA. Saved configuration tested; restart is still required.', '提供商服务端验证通过，已测试保存的配置；仍需重启生效。') }
       : { type: 'error', text: t('Provider verification failed. Do not restart until a fresh test succeeds.', '提供商验证失败，请在重新测试成功前不要重启。') })
@@ -210,11 +211,13 @@ export default function SecuritySettings () {
                     <Checkbox checked={enabled} disabled={busy} onChange={e => edit(key, kind, e.target.checked)}>{key}</Checkbox>
                     {!enabled
                       ? <span>{stored ? (secret ? t('Configured (hidden)', '已配置（隐藏）') : String(data.settings[key])) : t('No saved override', '无持久化覆盖值')}</span>
-                      : Array.isArray(kind)
-                        ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
-                        : secret
-                          ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
-                          : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
+                      : kind === 'captcha-multi'
+                        ? <Select mode='multiple' aria-label={key} disabled={busy} style={{ width: '100%' }} value={patch[key] === 'none' ? [] : patch[key].split(',')} options={['image', 'slider', 'tianai', 'tencent', 'geetest', 'turnstile'].map(value => ({ value, label: value }))} placeholder={t('No CAPTCHA selected', '未选择验证码')} onChange={values => update(key, values.join(',') || 'none')} />
+                        : Array.isArray(kind)
+                          ? <Select aria-label={key} disabled={busy} style={{ width: 180 }} value={patch[key]} options={kind.map(value => ({ value, label: value }))} onChange={value => update(key, value)} />
+                          : secret
+                            ? <Input.Password aria-label={key} autoComplete='new-password' disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} placeholder={t('Empty clears this secret', '留空表示清除该密钥')} />
+                            : <Input aria-label={key} disabled={busy} maxLength={4096} value={patch[key]} onChange={e => update(key, e.target.value)} />}
                   </div>
                 )
               })}
@@ -237,8 +240,8 @@ export default function SecuritySettings () {
           {captchaTest && (
             <Space direction='vertical' style={{ width: '100%' }}>
               <Alert type='info' message={t('Complete the challenge, then test server verification. This does not change your login policy.', '完成挑战后测试服务端验证，不会改变当前登录策略。')} />
-              <CloudCaptcha key={captchaTest.id} challenge={captchaTest} lang={zh ? 'zh' : 'en'} onProof={setCaptchaProof} onError={captchaTestError} verified={!!captchaProof} refreshLabel={t('Retry', '重试')} onRefresh={captchaTestError} />
-              <Button type='primary' disabled={busy || !captchaProof} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
+              <CaptchaGroup key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={captchaTestError} disabled={busy} labels={{ captchaLabel: t('CAPTCHA', '图形验证码'), sliderLabel: t('Slider', '滑块验证码'), refreshCaptcha: t('Retry', '重试') }} />
+              <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
               <Button onClick={clearCaptchaTest} disabled={busy}>{t('Cancel test', '取消测试')}</Button>
             </Space>
           )}

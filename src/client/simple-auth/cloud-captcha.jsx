@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from 'antd'
 
-// Third-party JS runs only in an opaque-origin iframe, never in the
-// authenticated terminal page. Providers must be tested with real app IDs
-// before treating this preview as production-ready.
+// Tianai/Tencent/GeeTest use opaque-origin frames. Official Turnstile
+// requires access to the top-level URL, so its opt-in frame is same-origin.
+// Its script must be trusted just like a standard Turnstile integration;
+// this frame is not a security boundary. Never grant other providers this permission.
 function frameDocument (challenge, nonce, language) {
   const local = challenge.type === 'tianai'
   const assetBase = local ? new URL(window.et.basePath + '/plus-tianai/tac/', window.location.origin).href : null
@@ -11,7 +12,10 @@ function frameDocument (challenge, nonce, language) {
   const localCsp = local ? '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'' + wasm + ' ' + window.location.origin + '; style-src \'unsafe-inline\' ' + window.location.origin + '; img-src data: ' + window.location.origin + '; worker-src blob:; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">' : ''
   const config = JSON.stringify({
     provider: challenge.type,
-    id: challenge.captchaAppId || challenge.captchaId,
+    id: challenge.captchaAppId || challenge.captchaId || challenge.sitekey,
+    action: challenge.action,
+    cdata: challenge.cdata,
+    targetOrigin: challenge.type === 'turnstile' ? window.location.origin : '*',
     nonce,
     language,
     tianai: challenge.type === 'tianai' ? challenge.challenge : null,
@@ -29,7 +33,7 @@ const send = (kind, proof) => {
   settled = true;
   clearTimeout(timer);
   start.disabled = true;
-  parent.postMessage({nonce: config.nonce, kind, proof}, '*');
+  parent.postMessage({nonce: config.nonce, kind, proof}, config.targetOrigin);
 };
 const fail = () => { status.textContent = config.language === 'zh' ? '验证加载失败，请刷新' : 'Verification unavailable; refresh'; send('error'); };
 const ready = () => { if (!settled) { clearTimeout(timer); start.disabled = false; } };
@@ -45,7 +49,7 @@ if (config.provider === 'tianai') {
   document.head.appendChild(css);
 }
 
-script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : 'https://static.geetest.com/v4/gt4.js';
+script.src = config.provider === 'tianai' ? new URL('js/tac.min.js', config.assetBase).href : config.provider === 'tencent' ? 'https://turing.captcha.qcloud.com/TJCaptcha.js' : config.provider === 'turnstile' ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' : 'https://static.geetest.com/v4/gt4.js';
 script.onerror = fail;
 timer = setTimeout(fail, 15000);
 script.onload = () => {
@@ -77,6 +81,24 @@ script.onload = () => {
         } else if (res && res.ret === 0) fail();
       }, {});
       start.onclick = launch(() => captcha.show());
+      ready();
+    } else if (config.provider === 'turnstile') {
+      const root = document.createElement('div');
+      document.body.appendChild(root);
+      start.onclick = launch(() => {
+        start.disabled = true;
+        turnstile.render(root, {
+          sitekey: config.id, action: config.action, cData: config.cdata,
+          language: config.language === 'zh' ? 'zh-cn' : 'en',
+          callback: token => {
+            if (typeof token !== 'string' || !token) return fail();
+            send('proof', {token});
+          },
+          'error-callback': fail,
+          'expired-callback': fail,
+          'timeout-callback': fail
+        });
+      });
       ready();
     } else if (config.provider === 'geetest') {
       initGeetest4({captchaId: config.id, product: 'bind', protocol: 'https://', language: config.language === 'zh' ? 'zho' : 'eng'}, captcha => {
@@ -110,7 +132,8 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
   useEffect(() => {
     setFailed(false)
     const receive = event => {
-      if (event.source !== frame.current?.contentWindow || event.origin !== 'null' || event.data?.nonce !== nonce) return
+      const expectedOrigin = challenge.type === 'turnstile' ? window.location.origin : 'null'
+      if (event.source !== frame.current?.contentWindow || event.origin !== expectedOrigin || event.data?.nonce !== nonce) return
       if (event.data.kind === 'refresh' && challenge.type === 'tianai') {
         handlers.current.onRefresh()
       } else if (event.data.kind === 'error') {
@@ -135,7 +158,7 @@ export default function CloudCaptcha ({ challenge, lang, onProof, onError, verif
   const doc = useMemo(() => frameDocument(challenge, nonce, lang), [challenge, nonce, lang])
   return (
     <>
-      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: 360, border: 0, background: '#fff', borderRadius: 4 }} />}
+      {!verified && !failed && <iframe ref={frame} title='CAPTCHA' sandbox={challenge.type === 'turnstile' ? 'allow-scripts allow-same-origin' : challenge.type === 'tianai' ? 'allow-scripts' : 'allow-scripts allow-popups'} srcDoc={doc} style={{ width: '100%', height: challenge.type === 'turnstile' ? 140 : 360, border: 0, background: '#fff', borderRadius: 4 }} />}
       {verified && <span role='status'>{lang === 'zh' ? '已提交验证数据，请登录' : 'Verification data ready; sign in'}</span>}
       {failed && <Button block onClick={onRefresh}>{refreshLabel}</Button>}
     </>

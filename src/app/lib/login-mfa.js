@@ -2,6 +2,8 @@ import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto
 import { createMailer, smtpOptions } from '../../../plus/security/smtp.js'
 import { Secret, TOTP } from 'otpauth'
 import { makeCaptcha } from './login-captcha.js'
+import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
+import { createTurnstile } from '../../../plus/captcha/turnstile.js'
 import { createTianai } from '../../../plus/captcha/tianai.js'
 import { createGeeTest, createTencent, validateTencentConfig } from '../../../plus/captcha/cloud.js'
 
@@ -32,22 +34,26 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, tianaiProvider, consumeRecoveryCode } = {}) {
-  const type = env.CAPTCHA_TYPE || 'none'
-  if (!['none', 'image', 'slider', 'tencent', 'geetest', 'tianai'].includes(type)) throw new Error('Invalid CAPTCHA_TYPE')
+export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode } = {}) {
+  const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
+  const type = types.length > 1 ? 'multiple' : types[0] || 'none'
   const email = flag(env.ENABLE_EMAIL_2FA)
   const totp = flag(env.ENABLE_TOTP)
-  const active = type !== 'none' || email || totp
+  const active = types.length > 0 || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
-  const isCloud = ['tencent', 'geetest'].includes(type)
-  const tianai = type === 'tianai' ? (tianaiProvider || createTianai(env)) : null
-  // Resolve the SDK lazily and retain startup validation for the synchronous provider.
-  let adapter = cloudProvider
-  if (isCloud && !adapter && type === 'geetest') adapter = createGeeTest(env)
-  if (type === 'tencent' && !adapter) validateTencentConfig(env)
-  async function getCloud () {
-    if (!adapter && type === 'tencent') adapter = await createTencent(env)
-    return adapter
+  const cloudTypes = new Set(['tencent', 'geetest', 'turnstile'])
+  const tianai = types.includes('tianai') ? (tianaiProvider || createTianai(env)) : null
+  const adapters = new Map()
+  for (const provider of types.filter(p => cloudTypes.has(p))) {
+    const supplied = cloudProviders[provider] || (types.length === 1 ? cloudProvider : null)
+    if (supplied) adapters.set(provider, supplied)
+    else if (provider === 'geetest') adapters.set(provider, createGeeTest(env))
+    else if (provider === 'turnstile') adapters.set(provider, createTurnstile(env))
+    else validateTencentConfig(env)
+  }
+  async function getCloud (provider) {
+    if (!adapters.has(provider) && provider === 'tencent') adapters.set(provider, await createTencent(env))
+    return adapters.get(provider)
   }
   const usedProofs = new Map()
   let cloudVerifications = 0
@@ -82,14 +88,20 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     const id = token()
     rendering++
     try {
-      const generated = tianai ? await tianai.generate() : null
-      const { answer, publicData } = generated
-        ? { answer: generated.id, publicData: { type, challenge: generated.data } }
-        : isCloud
-          ? { answer: null, publicData: { type, ...(await getCloud()).publicConfig } }
-          : await captchaFactory(type)
-      captchas.set(id, { answer, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
-      res.json({ ...publicData, id })
+      const parts = []
+      const answers = Object.create(null)
+      for (const provider of types) {
+        const generated = provider === 'tianai' ? await tianai.generate() : null
+        const { answer, publicData } = generated
+          ? { answer: generated.id, publicData: { type: provider, challenge: generated.data } }
+          : cloudTypes.has(provider)
+            ? { answer: null, publicData: { type: provider, ...(await getCloud(provider)).publicConfig } }
+            : await captchaFactory(provider)
+        answers[provider] = answer
+        parts.push({ ...publicData, id: types.length === 1 ? id : id + '-' + provider, ...(provider === 'turnstile' ? { cdata: id } : {}) })
+      }
+      captchas.set(id, { answers, ip, origin: req.headers.origin, expires: Date.now() + 2 * minute })
+      res.json(types.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -103,29 +115,37 @@ export function createLoginMfa (env, { captchaFactory = makeCaptcha, sendEmail, 
     if (!bound(entry, req, now)) return false
     captchas.delete(id)
     const value = req.body?.captchaAnswer
-    if (tianai) {
-      if (cloudVerifications >= 4) return false
-      cloudVerifications++
-      try { return (await tianai.verify(entry.answer, value)) === true } catch { return false } finally { cloudVerifications-- }
+    if (types.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== types.length || !types.every(p => Object.hasOwn(value, p)))) return false
+    // The configured list, never the browser, determines every required check.
+    // Check local factors first to avoid needless external requests.
+    for (const provider of types.filter(p => !cloudTypes.has(p) && p !== 'tianai')) {
+      const proof = types.length === 1 ? value : value[provider]
+      const answer = entry.answers[provider]
+      if (!(provider === 'image'
+        ? typeof proof === 'string' && equal(answer, proof.trim().toUpperCase())
+        : Number.isInteger(proof) && Math.abs(proof - answer) <= 4)) return false
     }
-    if (isCloud) {
-      const proof = value
-      const ticket = type === 'tencent' ? proof?.ticket : proof?.lot_number
-      if (typeof ticket !== 'string' || !ticket || ticket.length > 4096) return false
-      clean(usedProofs, now)
-      const key = createHash('sha256').update(ticket).digest('hex')
-      if (usedProofs.has(key) || usedProofs.size >= 8192 || cloudVerifications >= 4) return false
-      // Reserve before the asynchronous request, including on errors. Cloud tickets
-      // expire at their provider; do not let concurrent login attempts reuse them.
-      usedProofs.set(key, { expires: now + 10 * minute })
+    for (const provider of types.filter(p => cloudTypes.has(p) || p === 'tianai')) {
+      const proof = types.length === 1 ? value : value[provider]
+      if (cloudVerifications >= 4) return false
+      if (provider !== 'tianai') {
+        const ticket = provider === 'tencent' ? proof?.ticket : provider === 'geetest' ? proof?.lot_number : proof?.token
+        if (typeof ticket !== 'string' || !ticket || ticket.length > 4096) return false
+        clean(usedProofs, now)
+        const key = createHash('sha256').update(provider + ':' + ticket).digest('hex')
+        if (usedProofs.has(key) || usedProofs.size >= 8192) return false
+        usedProofs.set(key, { expires: now + 10 * minute })
+      }
       cloudVerifications++
       try {
-        return (await (await getCloud()).verify(proof, req.socket.remoteAddress)) === true
+        const passed = provider === 'tianai'
+          ? await tianai.verify(entry.answers[provider], proof)
+          : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id)
+        if (passed !== true) return false
       } catch { return false } finally { cloudVerifications-- }
     }
-    return type === 'image'
-      ? typeof value === 'string' && equal(entry.answer, value.trim().toUpperCase())
-      : Number.isInteger(value) && Math.abs(value - entry.answer) <= 4
+    return true
   }
   async function start (req, res, now) {
     clean(pending, now)

@@ -16,7 +16,7 @@ import {
 import Main from '../electerm-react/components/main/main.jsx'
 import UiTheme from '../electerm-react/components/main/ui-theme'
 import LoginSceneBoundary from './login-scene-boundary.jsx'
-import CloudCaptcha from './cloud-captcha.jsx'
+import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 import { loginLang, loginText, setLoginLang } from './login-i18n'
 import { defaultTheme, defaultThemeLight } from '../electerm-react/common/theme-defaults'
 import './web-login.styl'
@@ -83,7 +83,7 @@ export default auto(function Login ({ store }) {
   const [pass, setPass] = useState('')
   const [error, setError] = useState('')
   const [captcha, setCaptcha] = useState(null)
-  const [captchaAnswer, setCaptchaAnswer] = useState('')
+  const [captchaAnswer, setCaptchaAnswer] = useState({})
   const [captchaLoading, setCaptchaLoading] = useState(false)
   const [pending, setPending] = useState(null)
   const [emailCode, setEmailCode] = useState('')
@@ -92,6 +92,7 @@ export default auto(function Login ({ store }) {
   const [lang, setLang] = useState(loginLang)
   const [mode, setMode] = useState(readLoginTheme)
   const submitting = useRef(false)
+  const refreshing = useRef(false)
 
   const t = loginText(lang)
 
@@ -121,10 +122,11 @@ export default auto(function Login ({ store }) {
   }
 
   const refreshCaptcha = async () => {
-    if (!captchaEnabled) return
+    if (!captchaEnabled || refreshing.current) return
+    refreshing.current = true
     setCaptchaLoading(true)
     setCaptcha(null)
-    setCaptchaAnswer('')
+    setCaptchaAnswer({})
     try {
       const response = await window.fetch(window.et.url('/api/login-captcha'), {
         method: 'POST',
@@ -134,10 +136,11 @@ export default auto(function Login ({ store }) {
       if (!response.ok) throw new Error('CAPTCHA')
       const data = await response.json()
       setCaptcha(data)
-      setCaptchaAnswer(data.type === 'slider' ? 0 : '')
+      setCaptchaAnswer({})
     } catch {
       setError('captchaUnavailable')
     } finally {
+      refreshing.current = false
       setCaptchaLoading(false)
     }
   }
@@ -161,7 +164,7 @@ export default auto(function Login ({ store }) {
     } else if (submitting.current) {
       return
     }
-    if (!pending && captchaEnabled && (!captcha || captchaAnswer === '' || captchaLoading)) {
+    if (!pending && captchaEnabled && (!captcha || !captchaComplete(captcha, captchaAnswer) || captchaLoading)) {
       return setError('captchaRequired')
     }
     submitting.current = true
@@ -169,12 +172,12 @@ export default auto(function Login ({ store }) {
     try {
       const result = await store.login(pending
         ? { challengeId: pending.challengeId, emailCode, totpCode }
-        : { password: pass, captchaId: captcha?.id, captchaAnswer })
+        : { password: pass, captchaId: captcha?.id, captchaAnswer: captchaPayload(captcha, captchaAnswer) })
       if (result && typeof result === 'object') {
         setPending(result)
         setPass('')
         setCaptcha(null)
-        setCaptchaAnswer('')
+        setCaptchaAnswer({})
       } else if (result) {
         setError(result === 'incorrectPassword' && (pending || captchaEnabled) ? 'incorrectVerification' : result)
         if (!pending) refreshCaptcha()
@@ -234,41 +237,12 @@ export default auto(function Login ({ store }) {
                   <Button
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || (captchaEnabled && (!captcha || captchaLoading || captchaAnswer === ''))}
+                    disabled={logining || fetchingUser || (captchaEnabled && (!captcha || captchaLoading || !captchaComplete(captcha, captchaAnswer)))}
                     onClick={handleSubmit}
                   />
                 </Space.Compact>
                 {captchaEnabled && (
-                  <div className='login-verification'>
-                    {['tianai', 'tencent', 'geetest'].includes(captcha?.type) && (
-                      <CloudCaptcha
-                        key={captcha.id}
-                        challenge={captcha}
-                        lang={lang}
-                        onProof={setCaptchaAnswer}
-                        onError={() => { setCaptchaAnswer(''); setError('captchaUnavailable') }}
-                        verified={captchaAnswer !== ''}
-                        refreshLabel={t.refreshCaptcha}
-                        onRefresh={refreshCaptcha}
-                      />
-                    )}
-                    {captcha?.type === 'image' && (
-                      <>
-                        <img className='login-captcha-image' src={captcha.image} alt={t.captchaLabel} />
-                        <Input aria-label={t.captchaLabel} placeholder={t.captchaLabel} value={captchaAnswer} autoComplete='off' maxLength={5} onChange={e => setCaptchaAnswer(e.target.value)} onPressEnter={handleSubmit} />
-                      </>
-                    )}
-                    {captcha?.type === 'slider' && (
-                      <>
-                        <div className='login-captcha-puzzle' style={{ aspectRatio: captcha.width / captcha.height }}>
-                          <img src={captcha.image} alt={t.sliderLabel} />
-                          <img className='login-captcha-piece' src={captcha.piece} alt='' style={{ left: (100 * Number(captchaAnswer) / captcha.width) + '%', top: (100 * captcha.top / captcha.height) + '%', width: (100 * captcha.pieceWidth / captcha.width) + '%' }} />
-                        </div>
-                        <input type='range' aria-label={t.sliderLabel} min={0} max={captcha.width - captcha.pieceWidth} value={captchaAnswer} onChange={e => setCaptchaAnswer(Number(e.target.value))} />
-                      </>
-                    )}
-                    <Button block disabled={captchaLoading || logining} onClick={refreshCaptcha}>{t.refreshCaptcha}</Button>
-                  </div>
+                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} onSubmit={handleSubmit} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
