@@ -9,7 +9,19 @@ const height = 64
 export async function generateCharacterCaptcha () {
   const { createCaptcha } = await import('captcha-canvas')
   const answer = Array.from({ length: 5 }, () => alphabet[randomInt(alphabet.length)]).join('')
-  const { image } = createCaptcha(width, height, { captcha: { text: answer, characters: 5, size: 34 } })
+  const { image, text } = createCaptcha(width, height, {
+    captcha: {
+      text: answer,
+      characters: 5,
+      size: 36,
+      skew: true,
+      rotate: 23,
+      colors: ['#243b53', '#57416e', '#145c58', '#803b36', '#394b26']
+    },
+    trace: { color: '#526579', size: 2, opacity: 0.72 },
+    decoy: { total: 24, size: 13, color: '#687d89', opacity: 0.42 }
+  })
+  if (text !== answer) throw new Error('CAPTCHA renderer text mismatch')
   const png = Buffer.from(await image)
   if (png.length < 24 || png.length > 256 * 1024 ||
     png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||

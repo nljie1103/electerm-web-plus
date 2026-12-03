@@ -4,6 +4,7 @@ import AltchaCaptcha from './altcha-captcha.jsx'
 import CloudCaptcha from './cloud-captcha.jsx'
 import NativeCaptcha from './native-captcha.jsx'
 import TencentCaptcha from './tencent-captcha.jsx'
+import GeeTestCaptcha from './geetest-captcha.jsx'
 import { CheckCircleOutlined, LoadingOutlined, ReloadOutlined, CloseCircleOutlined } from '@ant-design/icons'
 import './captcha-group.styl'
 import { providers } from './security-form-fields.js'
@@ -64,9 +65,9 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
           <div key={part.id} className='plus-captcha-part'>
             {(test || parts.length > 1) && <div className='plus-captcha-name'>{names[part.type]?.[lang === 'zh' ? 1 : 0] || part.type}{part.type === 'tianai' && part.challenge?.type ? ' · ' + (tianaiNames[part.challenge.type]?.[lang === 'zh' ? 1 : 0] || part.challenge.type) : ''}</div>}
             {progress?.verified.includes(answerKey(part))
-              ? <span className='plus-captcha-complete' role='status'><CheckCircleOutlined /> {lang === 'zh' ? '验证成功' : 'Verification successful'}</span>
+              ? <span className='plus-captcha-status plus-captcha-complete' role='status'><CheckCircleOutlined /> <span>{lang === 'zh' ? '验证成功' : 'Verification successful'}</span><small>{names[part.type]?.[lang === 'zh' ? 1 : 0]}</small></span>
               : progress?.pending === answerKey(part)
-                ? <span className='plus-captcha-progress' role='status'><LoadingOutlined spin /> {lang === 'zh' ? '正在验证…' : 'Verifying…'}</span>
+                ? <span className='plus-captcha-status plus-captcha-progress' role='status'><LoadingOutlined spin /> <span>{lang === 'zh' ? '正在验证…' : 'Verifying…'}</span><small>{names[part.type]?.[lang === 'zh' ? 1 : 0]}</small></span>
                 : part.type === 'image'
                   ? (
                     <div className='plus-character-row'>
@@ -79,9 +80,11 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                     ? <AltchaCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} />
                     : part.type === 'tencent'
                       ? <TencentCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />
-                      : ['turnstile', 'hcaptcha', 'recaptcha'].includes(part.type)
-                          ? <NativeCaptcha onReset={() => reset(answerKey(part))} challenge={part} lang={lang} mode={mode} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />
-                          : <CloudCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />}
+                      : part.type === 'geetest'
+                        ? <GeeTestCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />
+                        : ['turnstile', 'hcaptcha', 'recaptcha'].includes(part.type)
+                            ? <NativeCaptcha onReset={() => reset(answerKey(part))} challenge={part} lang={lang} mode={mode} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />
+                            : <CloudCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} verified={!!answers[answerKey(part)]} refreshLabel={labels.refreshCaptcha} onRefresh={allowRefresh ? onRefresh : () => {}} />}
           </div>
         ))}
       {allowRefresh && (progress || !(parts.length === 1 && parts[0].type === 'image')) && <Button type='link' size='small' className='plus-captcha-refresh' icon={<ReloadOutlined />} disabled={disabled} onClick={onRefresh}>{labels.refreshCaptcha}</Button>}

@@ -331,12 +331,18 @@ export default function SecuritySettings () {
   const captchaTestError = code => {
     clearCaptchaTest()
     const errors = {
+      'recaptcha-widget-error': t('Google widget unavailable. Confirm the site key is Website · Checkbox, not Score, the domain is allowed and Google is reachable.', '谷歌组件加载失败。请确认网站密钥类型为 Website · Checkbox（复选框），不是 Score（评分），并检查域名及 Google 网络。'),
+      'tencent-provider-error': t('Tencent rejected or failed to initialize the challenge. Check the Web/App application ID, provider region, domain and AppId authentication settings.', '腾讯未能初始化挑战或拒绝请求。请核对 Web/App 应用 ID、国内/国际站、域名及 AppId 鉴权配置。'),
       'invalid-data': t('Provider rejected request data. Check the site key and permitted domain.', '平台拒绝请求数据，请核对站点密钥、域名白名单。'),
       'network-error': t('Provider network error.', '验证码平台网络连接失败。'),
       'rate-limited': t('Provider rate limited. Retry later.', '验证码平台限流，请稍后再试。'),
       'challenge-error': t('Provider challenge failed. Check the platform configuration.', '验证码挑战加载失败，请检查平台配置。')
     }
-    setTestMessage({ type: 'error', text: errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
+    const tencentCode = typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code.slice(8) : ''
+    const diagnostic = tencentCode === '1006'
+      ? t('Tencent error 1006: configuration fetch failed. Check network, billing and AppId authentication.', '腾讯错误 1006：获取验证配置失败，请检查网络、套餐余额及 AppId 鉴权。')
+      : tencentCode ? t('Tencent SDK error ' + tencentCode + '. Check the official error guide.', '腾讯 SDK 错误 ' + tencentCode + '，请查看官方错误说明。') : ''
+    setTestMessage({ type: 'error', text: diagnostic || errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
   }
   const testMail = () => run(async () => {
     if (!window.confirm(t('Send a test message to the saved recipient?', '向已保存的收件地址发送测试邮件？'))) return

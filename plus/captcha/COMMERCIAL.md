@@ -68,7 +68,7 @@
 1. 打开 [reCAPTCHA 管理页面](https://console.cloud.google.com/security/recaptcha)，点击创建密钥。
 2. 显示名称可自行填写，例如 Electerm Web Plus；平台选择网站 / Web。
 3. 域名中添加实际登录页的主机名，例如 `login.example.com`。不要填写 `https://`、路径、端口、尾部斜杠或其他域名。保留域名校验。
-4. 在验证类型中选 Checkbox（复选框挑战）；部分界面要先展开高级设置。不要选择纯评分、Invisible 或策略挑战密钥。已有密钥应检查类型，不合适则创建新的。
+4. 在额外设置（Next Step / Additional settings）打开 Will you use challenges?（是否使用挑战），选择复选框挑战的安全级别。创建后确认 Type 显示 Website · Checkbox，若显示 Website · Score 则不能用于当前组件。不要选择纯评分、Invisible 或策略挑战密钥。已有密钥应检查类型，不合适则创建新的。
 5. 创建后进入密钥详情，复制网站密钥 / Key ID，填入项目的「复选框站点密钥」。这不是旧版 secret key。
 
 ### 第四步：创建 Google Cloud API key（最容易漏掉）

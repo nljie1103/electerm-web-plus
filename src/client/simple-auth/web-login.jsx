@@ -82,6 +82,10 @@ const loginThemes = {
 // is accepted), so the form's own strings come from the same place as the
 // scene's.
 export default auto(function Login ({ store }) {
+  return <LoginForm store={store} authChecked={store.authChecked} logined={store.logined} logining={store.logining} fetchingUser={store.fetchingUser} />
+})
+
+function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const [pass, setPass] = useState('')
   const [error, setError] = useState('')
   const [captcha, setCaptcha] = useState(null)
@@ -106,6 +110,7 @@ export default auto(function Login ({ store }) {
   const captchaEnabled = captcha ? captcha.type !== 'none' : window.et.captchaType && window.et.captchaType !== 'none'
   const [lang, setLang] = useState(loginLang)
   const [mode, setMode] = useState(readLoginTheme)
+  const passwordInput = useRef(null)
   const submitting = useRef(false)
   const refreshing = useRef(false)
 
@@ -120,6 +125,12 @@ export default auto(function Login ({ store }) {
     return () => clearInterval(timer)
   }, [retryAt])
   const captchaReady = !!captcha && !captchaLoading && (!captchaEnabled || (!!captchaProgress.receipt && captchaProgress.expires > Date.now()))
+
+  useEffect(() => {
+    if (!captchaReady) return
+    const actual = passwordInput.current?.input?.value
+    if (typeof actual === 'string' && actual !== pass) setPass(actual)
+  }, [captchaReady])
 
   useEffect(() => {
     window.localStorage.removeItem('tokenElecterm')
@@ -179,8 +190,8 @@ export default auto(function Login ({ store }) {
   }
 
   useEffect(() => {
-    if (store.authChecked && !store.logined && window.et.authEnabled) refreshCaptcha(true)
-  }, [store.authChecked, store.logined])
+    if (authChecked && !logined && window.et.authEnabled) refreshCaptcha(true)
+  }, [authChecked, logined])
 
   const restart = () => {
     setPending(null)
@@ -247,11 +258,6 @@ export default auto(function Login ({ store }) {
   // fails to load, this is what the fallback renders, so a password can still
   // be typed and the visitor is never stuck on a blank page.
   const renderForm = () => {
-    const {
-      logining,
-      fetchingUser
-    } = store
-
     return (
       <>
         <h2 className='login-form-title'>electerm-web</h2>
@@ -282,11 +288,13 @@ export default auto(function Login ({ store }) {
               <>
                 <Space.Compact block>
                   <Input.Password
+                    ref={passwordInput}
                     value={pass}
                     aria-describedby={error ? 'login-error' : undefined}
                     aria-invalid={error === 'passwordRequired' || error === 'incorrectPassword'}
                     readOnly={logining || fetchingUser}
                     onChange={handlePassChange}
+                    onInput={handlePassChange}
                     placeholder={t.password}
                     onPressEnter={handleSubmit}
                   />
@@ -301,13 +309,13 @@ export default auto(function Login ({ store }) {
                 {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
                 {captchaEnabled && (
-                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => { setCaptchaLoadFailed(true); setError('captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup key={captcha?.id} allowRefresh={canRefresh} progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={code => { setCaptchaLoadFailed(true); setError(typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code : code === 'recaptcha-widget-error' ? code : 'captchaUnavailable') }} onRefresh={() => refreshCaptcha()} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}
           {error && (
             <div id='login-error' role='alert'>
-              <Typography.Text type='danger'>{t[error]}</Typography.Text>
+              <Typography.Text type='danger'>{error === 'recaptcha-widget-error' ? (lang === 'zh' ? '谷歌组件加载失败，请核对 Checkbox 密钥及网络。' : 'Google widget failed. Check the Checkbox key and network.') : /^tencent-10[0-9]{2}$/.test(error) ? (lang === 'zh' ? '腾讯验证码加载失败（' + error.slice(8) + '），请刷新重试。' : 'Tencent verification failed (' + error.slice(8) + '). Retry.') : t[error]}</Typography.Text>
             </div>
           )}
         </div>
@@ -333,14 +341,14 @@ export default auto(function Login ({ store }) {
     )
   }
 
-  if (!store.authChecked) {
+  if (!authChecked) {
     return withLoginTheme(renderLoading(), mode)
-  } else if (!store.logined) {
+  } else if (!logined) {
     if (window.et.authEnabled) return withLoginTheme(renderLogin(), mode)
     return withLoginTheme(
       <div className='login-plain'>
         <p role='alert'>{t.loadFailed}</p>
-        <Button onClick={() => store.getConstants()} disabled={store.fetchingUser}>{t.retry}</Button>
+        <Button onClick={() => store.getConstants()} disabled={fetchingUser}>{t.retry}</Button>
       </div>, mode
     )
   }
@@ -350,4 +358,4 @@ export default auto(function Login ({ store }) {
       store={store}
     />
   )
-})
+}

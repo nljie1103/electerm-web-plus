@@ -72,7 +72,9 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
       if (disposed || failed) return
       failed = true
       setState('failed')
-      callbacks.current.onError(typeof code === 'string' ? code : undefined)
+      callbacks.current.onError(provider === 'recaptcha'
+        ? 'recaptcha-widget-error'
+        : typeof code === 'string' ? code : undefined)
       // Defer cleanup until render has returned its widget ID (some SDKs
       // invoke an error callback synchronously during render).
       queueMicrotask(() => {

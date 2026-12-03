@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'antd'
-import { SafetyOutlined } from '@ant-design/icons'
+import { Spin } from 'antd'
 
 let loadingSdk
 function loadSdk () {
@@ -28,48 +27,56 @@ function loadSdk () {
   return loadingSdk
 }
 export default function TencentCaptcha ({ challenge, lang, disabled, onProof, onError }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const alive = useRef(true)
-  const widget = useRef(null)
-  const running = useRef(false)
+  const [busy, setBusy] = useState(true)
+  const root = useRef(null)
   const callbacks = useRef({ onProof, onError })
   callbacks.current = { onProof, onError }
   useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-      try { widget.current?.destroy?.() } catch { /* provider already disposed */ }
-    }
-  }, [])
-  const launch = async () => {
-    if (disabled || failed || running.current) return
-    running.current = true
-    setBusy(true)
+    let disposed = false
+    let settled = false
+    let widget
+    let timer
     const fail = code => {
-      if (!alive.current) return
-      running.current = false
+      if (disposed || settled) return
+      settled = true
+      clearTimeout(timer)
       setBusy(false)
-      setFailed(true)
       callbacks.current.onError(code)
     }
-    try {
-      const SDK = await loadSdk()
-      if (!alive.current) return
-      widget.current = new SDK(challenge.captchaAppId, result => {
-        if (!alive.current || !running.current) return
-        if (result?.ret === 2) {
-          running.current = false
-          setBusy(false)
-          return
+    loadSdk().then(SDK => {
+      if (disposed || !root.current) return
+      widget = new SDK(root.current, challenge.captchaAppId, result => {
+        if (disposed || settled) return
+        const errorCode = Number(result?.errorCode)
+        if (result?.ret !== 0 || result.errorCode || typeof result.ticket !== 'string' || result.ticket.startsWith('trerror') || typeof result.randstr !== 'string') {
+          return fail(errorCode >= 1001 && errorCode <= 1099 && Number.isInteger(errorCode) ? 'tencent-' + errorCode : 'tencent-provider-error')
         }
-        if (result?.ret !== 0 || result.errorCode || typeof result.ticket !== 'string' || result.ticket.startsWith('trerror') || typeof result.randstr !== 'string') return fail('provider-error')
-        running.current = false
+        settled = true
+        clearTimeout(timer)
         setBusy(false)
         callbacks.current.onProof({ ticket: result.ticket, randstr: result.randstr })
-      }, { userLanguage: lang === 'zh' ? 'zh-cn' : 'en' })
-      widget.current.show()
-    } catch { fail('script-error') }
-  }
-  return <Button aria-label={lang === 'zh' ? '腾讯云验证' : 'Tencent verification'} icon={<SafetyOutlined />} loading={busy} disabled={disabled || failed || busy} onClick={launch}>{lang === 'zh' ? '腾讯云验证' : 'Tencent verification'}</Button>
+      }, {
+        type: 'embed',
+        logo: true,
+        userLanguage: lang === 'zh' ? 'zh-cn' : 'en',
+        ready: () => {
+          clearTimeout(timer)
+          if (!disposed && !settled) setBusy(false)
+        }
+      })
+      timer = setTimeout(() => fail('tencent-1002'), 20000)
+      widget.show()
+    }).catch(() => fail('tencent-1001'))
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      try { widget?.destroy?.() } catch { /* provider already disposed */ }
+    }
+  }, [challenge, lang])
+  return (
+    <div className='plus-tencent-native' inert={disabled ? true : undefined}>
+      {busy && <Spin size='small' />}
+      <div className='plus-tencent-embed' ref={root} />
+    </div>
+  )
 }
