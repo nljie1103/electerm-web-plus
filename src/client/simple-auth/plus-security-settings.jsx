@@ -1,7 +1,7 @@
-import { useState, useRef } from 'react'
-import { Alert, Button, Checkbox, Input, Modal, QRCode, Radio, Select, Space } from 'antd'
+import { useState, useRef, useEffect } from 'react'
+import { Alert, Button, Checkbox, Input, QRCode, Radio, Select, Space } from 'antd'
 import { Secret, TOTP } from 'otpauth'
-import { SafetyOutlined } from '@ant-design/icons'
+import './plus-security-settings.styl'
 import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
 const fields = [
@@ -15,7 +15,6 @@ const fields = [
 ]
 
 export default function SecuritySettings () {
-  const [open, setOpen] = useState(false)
   const [data, setData] = useState(null)
   const [patch, setPatch] = useState({})
   const [totpProof, setTotpProof] = useState('')
@@ -61,23 +60,11 @@ export default function SecuritySettings () {
       setBusy(false)
     }
   }
-  const show = () => {
-    setOpen(true)
-    setData(null)
-    setRecoveryCodes([])
-    setAuditEntries(null)
-    clearDraft()
+  // The upstream drawer only mounts this component on the active tab.
+  // Leaving the tab discards unsaved drafts and one-time recovery codes.
+  useEffect(() => {
     run(load)
-  }
-  const close = () => {
-    if (pending.current) return
-    clearDraft()
-    setRecoveryCodes([])
-    setAuditEntries(null)
-    setData(null)
-    setMessage(null)
-    setOpen(false)
-  }
+  }, [])
   const update = (key, value) => setPatch(previous => ({ ...previous, [key]: value }))
   const policy = { ...data?.policy, ...patch }
   const selectedProviders = (policy.CAPTCHA_TYPE || 'none').split(',').filter(p => p !== 'none')
@@ -178,18 +165,17 @@ export default function SecuritySettings () {
     window.location.reload()
   })
   return (
-    <>
-      <button type='button' className='plus-security-control' title={t('Login security', '登录安全')} aria-label={t('Login security', '登录安全')} onClick={show}>
-        <SafetyOutlined />
-      </button>
-      <Modal open={open} title={t('Login security settings', '登录安全设置')} onCancel={close} footer={null} width={680} destroyOnClose>
-        <Space direction='vertical' style={{ width: '100%' }}>
+    <div className='setting-tabs-login-security'>
+      <div className='setting-row plus-security-native-content'>
+        <Space direction='vertical' size='middle' style={{ width: '100%' }}>
           <Alert type='warning' showIcon message={t('Sign in again before saving. Each full sign-in permits one change for two minutes. Changes require a server restart. Keep host recovery access; external provider delivery is not verified.', '保存前需重新登录，每次完整登录仅授权一次修改、两分钟内有效。配置重启后生效。请保留主机恢复权限；外部服务尚未验证。')} />
           {message && <Alert type={message.type} showIcon message={message.text} />}
+          {busy && !data && <div role='status'>{t('Loading security settings…', '正在加载安全设置…')}</div>}
           {data && (
             <>
               <div>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</div>
               {data.restartRequired && <Alert type='info' message={t('Restart required', '等待重启')} />}
+              <h3 className='pd1b'>{t('Authenticator and recovery codes', '身份验证器与恢复码')}</h3>
               <Button
                 disabled={busy} onClick={() => {
                   setTotpProof('')
@@ -206,7 +192,8 @@ export default function SecuritySettings () {
               {recoveryCodes.length > 0 && (
                 <Alert type='warning' message={t('Copy these codes now; they are shown only once. Each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />
               )}
-              <div style={{ width: '100%' }}>
+              <div className='pd2b' style={{ width: '100%' }}>
+                <h3 className='pd1b'>{t('Verification policy', '验证策略')}</h3>
                 <div>{t('CAPTCHA providers (all selected must pass)', '验证码提供商（所选全部通过）')}</div>
                 <Select
                   mode='multiple' aria-label='CAPTCHA_TYPE' disabled={busy} style={{ width: '100%' }} value={selectedProviders} options={['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].map(value => ({ value, label: value === 'image' ? t('Character CAPTCHA', '字符验证码') : value }))} onChange={values => {
@@ -247,12 +234,13 @@ export default function SecuritySettings () {
                 )}
                 {bothFactors && policy.MFA_MODE === 'any' && <Alert type='warning' message={t('Either factor can grant access after password and CAPTCHA. The weaker factor determines security.', '任选模式下，通过密码和验证码后，任一二次验证即可登录，安全性取决于较弱的方式。')} />}
               </div>
+              <h3 className='pd1b'>{t('Provider and email configuration', '提供商与邮箱配置')}</h3>
               {fields.map(([key, kind]) => {
                 const enabled = Object.hasOwn(patch, key)
                 const secret = kind === 'secret'
                 const stored = secret ? data.configuredSecrets[key] : Object.hasOwn(data.settings, key)
                 return (
-                  <div key={key}>
+                  <div key={key} className='pd2b plus-security-field'>
                     <Checkbox checked={enabled} disabled={busy} onChange={e => edit(key, kind, e.target.checked)}>{key}</Checkbox>
                     {!enabled
                       ? <span>{stored ? (secret ? t('Configured (hidden)', '已配置（隐藏）') : String(data.settings[key])) : t('No saved override', '无持久化覆盖值')}</span>
@@ -294,7 +282,7 @@ export default function SecuritySettings () {
             </div>
           )}
         </Space>
-      </Modal>
-    </>
+      </div>
+    </div>
   )
 }

@@ -4,7 +4,6 @@ import {
   LogoutOutlined
 } from '@ant-design/icons'
 import './logout.styl'
-import SecuritySettings from './plus-security-settings.jsx'
 
 export default auto(function Logout (props) {
   const handleLogout = async () => {
@@ -20,7 +19,6 @@ export default auto(function Logout (props) {
 
   return (
     <div className='logout-icon'>
-      {window.et.plusSecuritySettings && <SecuritySettings />}
       <LogoutOutlined
         className='pointer font16 control-icon iblock'
         onClick={handleLogout}

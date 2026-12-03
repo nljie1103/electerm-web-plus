@@ -1,0 +1,23 @@
+// Use the existing settings drawer's row position and theme variables.
+// Unlike collection tabs, security has no bookmark/list column.
+.setting-tabs-login-security
+  .plus-security-native-content
+    left 0
+    right 0
+    bottom 0
+    padding 20px
+    overflow-y auto
+    overflow-x hidden
+    > .ant-space
+      max-width 880px
+  .plus-security-field
+    overflow-wrap anywhere
+    .ant-checkbox-wrapper
+      margin-right 8px
+@media (max-width: 800px)
+  .setting-tabs-login-security
+    .plus-security-native-content
+      position absolute
+      top 127px
+      padding 10px
+      min-width 0
