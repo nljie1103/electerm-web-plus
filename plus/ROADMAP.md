@@ -366,3 +366,30 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 - Apply the navigation patch on fresh upstream UI copies using exact
   anchors. Focused regression 120/120 and production Vite build passed.
   Interactive browser acceptance remains pending.
+
+## v6.0.6-plus.57 — Authorize original SSH bookmarks
+
+- Read the upstream bookmarks and bookmarkGroups tables through the existing
+  dbAction adapter. Do not copy passwords, private keys or connection settings
+  to a second resource inventory. Only an authenticated administrator can
+  retrieve the explicit SSH metadata projection and prepare grants.
+- Select a user and existing bookmarks, including nested group selections,
+  then batch-apply exact Casbin grants (up to 256 per save). A group selection
+  is a snapshot of its current membership, not an automatic future grant.
+  Non-SSH and local bookmarks are excluded. No original data is mutated.
+- Grant IDs include a private-keyed content fingerprint of the complete stored
+  bookmark document and its original ID. Changed content cannot inherit the
+  grant for the previous version; stale grants can be cleared explicitly.
+  This is preparation, not a runtime identity boundary: deletion/recreation
+  or restoring identical content must also be handled by mutation/generation
+  hooks before multi-user login can be enabled.
+- Keep the old vault-backed inventory and grants intact. Display legacy
+  resources only when present; no new legacy resource creation from the UI.
+- Independent username/password sign-in and server-side runtime filtering,
+  host-key checking, connection revocation, resource editing permissions and
+  per-user MFA still require implementation. The existing single-user login
+  remains unchanged, and the multi-user startup guard remains active.
+- 122/122 focused tests pass, including real upstream SQLite fixture
+  reads/writes, HTTP authentication, Casbin batch assignment, secret redaction,
+  stale revisions, and isolation between users. Existing CAPTCHA timing test
+  now uses a fixed clock (no production TTL changes). Vite build passed.

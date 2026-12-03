@@ -1,6 +1,7 @@
 // Only the existing authenticated single-user administrator may provision
 // future accounts. These accounts cannot sign in to the upstream workspace.
 import { resolve } from 'node:path'
+import { mountBookmarkManagement } from './bookmark-management.js'
 import { mountResourceManagement } from './resource-management.js'
 import { openAccountStore, validAccountName, validAccountPassword } from './accounts.js'
 
@@ -9,7 +10,7 @@ const validId = id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 const version = value => Number.isSafeInteger(value) && value >= 1
 const exact = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key))
 
-export function mountAccountManagement (app, auth, directory) {
+export function mountAccountManagement (app, auth, directory, dbAction) {
   if (!directory) return
   // Lazily open once, so the existing per-store hashing concurrency limit is
   // shared by every management request. A failed open is retryable.
@@ -39,6 +40,7 @@ export function mountAccountManagement (app, auth, directory) {
     }
   }
   mountResourceManagement(app, auth, resolve(directory, 'multi-user'), store)
+  mountBookmarkManagement(app, auth, resolve(directory, 'multi-user'), store, dbAction)
   app.get(path, protect, route((req, res, accounts) => {
     const after = req.query.after ?? ''
     res.json({ mode: 'preparation', loginEnabled: false, ...accounts.list(after, 100) })

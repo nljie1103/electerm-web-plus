@@ -1,4 +1,5 @@
 import express from 'express'
+import { dbAction } from '../db/index.js'
 import { mountAccountManagement } from '../../../plus/auth/management.js'
 import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
@@ -96,7 +97,7 @@ export async function createApp () {
     }
   })
   // Preparation only: new accounts have no upstream login or RPC access.
-  mountAccountManagement(app, auth, recoveryDirectory)
+  mountAccountManagement(app, auth, recoveryDirectory, dbAction)
   httpRoutes(app, auth)
   wsRoutes(app, auth)
   // Widget stylesheets are applied in the renderer, so a widget's css has to

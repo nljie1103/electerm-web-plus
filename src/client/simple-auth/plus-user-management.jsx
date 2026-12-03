@@ -12,7 +12,7 @@ export default function UserManagement () {
           <div className='plus-security-header'>
             <div>
               <h2>{t('User management', '用户管理')}</h2>
-              <p className='plus-security-muted'>{t('Manage accounts, shared SSH servers and resource permissions.', '管理用户账户、共享 SSH 服务器及资源权限。')}</p>
+              <p className='plus-security-muted'>{t('Manage accounts and permissions on existing SSH bookmarks.', '管理用户账户及原有 SSH 书签权限。')}</p>
             </div>
             <Tag>{t('Single-user mode', '单用户模式')}</Tag>
           </div>

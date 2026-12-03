@@ -1,3 +1,4 @@
+import BookmarkPermissions from './plus-bookmark-permissions.jsx'
 import ResourceManagement from './plus-resource-management.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Input, Modal, Space, Table, Tag } from 'antd'
@@ -76,7 +77,8 @@ export default function AccountManagement ({ zh }) {
       </Space>
       {error && <Alert type='error' showIcon message={error} />}
       <Table rowKey='id' size='small' columns={columns} dataSource={data?.accounts || []} loading={busy} pagination={false} scroll={{ x: 420 }} />
-      <ResourceManagement zh={zh} accounts={data?.accounts || []} />
+      <BookmarkPermissions zh={zh} accounts={data?.accounts || []} />
+      <ResourceManagement zh={zh} accounts={data?.accounts || []} legacy />
       <Modal
         open={editor !== null} title={editor === 'create' ? t('Create account', '创建账户') : t('Reset password', '重置密码')} onCancel={close} destroyOnHidden confirmLoading={busy} okButtonProps={{ disabled: !valid || (editor === 'create' && !/^[a-z0-9_-]{3,64}$/.test(name)) }} onOk={() => run(async () => {
           const value = password

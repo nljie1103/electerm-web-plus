@@ -117,18 +117,23 @@ test('cloud-only waiting widgets do not consume the two-minute verification wind
 })
 
 test('mixed cloud and local CAPTCHA retains the real local challenge expiry', async () => {
-  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'image,recaptcha' }, {
-    characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }),
-    cloudProviders: { recaptcha: { publicConfig: {}, verify: async () => true } }
-  })
-  let c
-  await mfa.challenge(req({}), { json: value => { c = value } }, 'fixture-browser')
-  assert.equal(c.waiting, undefined)
-  assert.equal(c.independent, true)
-  assert.equal(c.expiresInMs, 1800000)
-  assert.equal(c.partExpiresInMs.image, 120000)
-  assert.equal(c.partExpiresInMs.recaptcha, undefined)
-  assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', partId: c.challenges[0].id, proof: 'ABCD2' }), Date.now() + 120001)).status, 422)
+  const originalNow = Date.now
+  const now = originalNow()
+  Date.now = () => now
+  try {
+    const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'image,recaptcha' }, {
+      characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }),
+      cloudProviders: { recaptcha: { publicConfig: {}, verify: async () => true } }
+    })
+    let c
+    await mfa.challenge(req({}), { json: value => { c = value } }, 'fixture-browser')
+    assert.equal(c.waiting, undefined)
+    assert.equal(c.independent, true)
+    assert.equal(c.expiresInMs, 1800000)
+    assert.equal(c.partExpiresInMs.image, 120000)
+    assert.equal(c.partExpiresInMs.recaptcha, undefined)
+    assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', partId: c.challenges[0].id, proof: 'ABCD2' }), Date.now() + 120001)).status, 422)
+  } finally { Date.now = originalNow }
 })
 
 test('browser combination preserves verified parts across an independent failure and retry', async () => {

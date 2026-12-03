@@ -14,7 +14,7 @@ const labels = {
 }
 const roleLabels = { none: ['No access', '无权限'], viewer: ['Viewer', '观察者'], connect: ['Connect only', '仅连接'], operator: ['Operator', '操作员'], custom: ['Custom', '自定义'] }
 
-export default function ResourceManagement ({ zh, accounts = [] }) {
+export default function ResourceManagement ({ zh, accounts = [], legacy = false }) {
   const t = (en, cn) => zh ? cn : en
   const label = values => values[zh ? 1 : 0]
   const [resources, setResources] = useState([])
@@ -95,11 +95,13 @@ export default function ResourceManagement ({ zh, accounts = [] }) {
       )
     }
   ]
+  if (legacy && !resources.length && !error) return null
   return (
     <div className='plus-security-subsection'>
-      <h4>{t('Shared SSH servers and permissions', '共享 SSH 服务器及权限')}</h4>
+      <h4>{legacy ? t('Legacy shared servers', '历史共享服务器') : t('Shared SSH servers and permissions', '共享 SSH 服务器及权限')}</h4>
       <p className='plus-security-muted'>{t('Assignments apply to one server only. New accounts have no default access. The current administrator workspace is unchanged.', '权限按单台服务器分配，新账户默认无权访问。原有管理员工作台不受影响。')}</p>
-      <Space wrap><Button type='primary' disabled={busy} onClick={() => { setDraft(emptyConnection()); setEdit('create') }}>{t('Add server', '添加服务器')}</Button><Button disabled={busy} onClick={() => run(load)}>{t('Reload servers', '刷新服务器')}</Button></Space>
+      {legacy && <Alert type='info' message={t('These previously created resources are retained. Use original bookmark permissions for new assignments.', '保留旧版已建立的共享资源。新增服务器请在原版书签中管理。')} />}
+      <Space wrap>{!legacy && <Button type='primary' disabled={busy} onClick={() => { setDraft(emptyConnection()); setEdit('create') }}>{t('Add server', '添加服务器')}</Button>}<Button disabled={busy} onClick={() => run(load)}>{t('Reload servers', '刷新服务器')}</Button></Space>
       {error && <Alert type='error' message={error} showIcon />}
       <Table rowKey='resourceId' size='small' columns={columns} dataSource={resources} loading={busy} pagination={{ pageSize: 10 }} scroll={{ x: 420 }} />
       <Modal
