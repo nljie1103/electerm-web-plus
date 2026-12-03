@@ -130,48 +130,76 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
       rendering--
     }
   }
+  async function verifyPart (entry, part, proof, req, id, now) {
+    const { provider, key } = part
+    if (provider === 'image') return verifyCharacterCaptcha(entry.answers[key], proof)
+    if (cloudVerifications >= 4) return false
+    if (cloudTypes.has(provider)) {
+      const ticket = provider === 'tencent' ? proof?.ticket : provider === 'geetest' ? proof?.lot_number : proof?.token
+      if (typeof ticket !== 'string' || !ticket || ticket.length > 4096) return false
+      clean(usedProofs, now)
+      const hash = createHash('sha256').update(provider + ':' + ticket).digest('hex')
+      if (usedProofs.has(hash) || usedProofs.size >= 8192) return false
+      usedProofs.set(hash, { expires: now + 10 * minute })
+    }
+    cloudVerifications++
+    try {
+      const passed = provider === 'altcha'
+        ? await altcha.verify(entry.answers[key], proof)
+        : provider === 'tianai'
+          ? await tianai.verify(entry.answers[key], proof)
+          : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id)
+      return passed === true
+    } catch { return false } finally { cloudVerifications-- }
+  }
+
+  // Verify each completed widget immediately. The batch remains usable only
+  // until its original deadline, and only a fully verified batch gets a receipt.
+  async function verifyCaptchaPart (req, now) {
+    const { captchaId: id, part: key, proof } = req.body || {}
+    if (typeof id !== 'string' || typeof key !== 'string') return { status: 400 }
+    const entry = captchas.get(id)
+    if (!bound(entry, req, now)) return { status: 401 }
+    const part = entry.requirements.find(item => item.key === key)
+    if (!part || entry.receipt || entry.verified?.has(key)) return { status: 409 }
+    if (entry.verifying) return { status: 409 }
+    entry.verified ??= new Set()
+    entry.verifying = true
+    const passed = await verifyPart(entry, part, proof, req, id, now)
+    entry.verifying = false
+    if (!passed || captchas.get(id) !== entry || !bound(entry, req, Date.now())) {
+      captchas.delete(id)
+      return { status: 401 }
+    }
+    entry.verified.add(key)
+    delete entry.answers[key]
+    if (entry.verified.size === entry.requirements.length) entry.receipt = token()
+    return { status: 200, verified: key, expiresInMs: Math.max(0, entry.expires - Date.now()), ...(entry.receipt ? { receipt: entry.receipt } : {}) }
+  }
+
   async function verifyCaptcha (req, now) {
     if (type === 'none') return true
     const id = req.body?.captchaId
     const entry = captchas.get(id)
-    if (!bound(entry, req, now)) return false
+    if (!bound(entry, req, now) || entry.verifying) return false
+    // A staged batch can only be consumed with the secret receipt, not the
+    // public challenge ID or a client-reported success flag.
+    if (entry.verified || req.body?.captchaReceipt !== undefined) {
+      if (!entry.receipt || !equal(entry.receipt, req.body?.captchaReceipt)) return false
+      captchas.delete(id)
+      return true
+    }
+    // Existing API clients and the isolated management test still submit a
+    // complete proof in one request. They undergo the same provider checks.
     captchas.delete(id)
     const value = req.body?.captchaAnswer
     const required = entry.requirements
     if (required.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||
       Object.keys(value).length !== required.length || !required.every(p => Object.hasOwn(value, p.key)))) return false
-    // The configured list, never the browser, determines every required check.
-    for (const { key } of required.filter(p => p.provider === 'image')) {
-      if (!verifyCharacterCaptcha(entry.answers[key], required.length === 1 ? value : value[key])) return false
+    for (const part of [...required.filter(p => p.provider === 'image'), ...required.filter(p => p.provider === 'altcha'), ...required.filter(p => p.provider !== 'image' && p.provider !== 'altcha')]) {
+      if (!await verifyPart(entry, part, required.length === 1 ? value : value[part.key], req, id, now)) return false
     }
-    // Verify local proof-of-work against the server's original challenge first.
-    for (const { key } of required.filter(p => p.provider === 'altcha')) {
-      if (cloudVerifications >= 4) return false
-      cloudVerifications++
-      try {
-        if (await altcha.verify(entry.answers[key], required.length === 1 ? value : value[key]) !== true) return false
-      } catch { return false } finally { cloudVerifications-- }
-    }
-    for (const { provider, key } of required.filter(p => cloudTypes.has(p.provider) || p.provider === 'tianai')) {
-      const proof = required.length === 1 ? value : value[key]
-      if (cloudVerifications >= 4) return false
-      if (provider !== 'tianai') {
-        const ticket = provider === 'tencent' ? proof?.ticket : provider === 'geetest' ? proof?.lot_number : proof?.token
-        if (typeof ticket !== 'string' || !ticket || ticket.length > 4096) return false
-        clean(usedProofs, now)
-        const key = createHash('sha256').update(provider + ':' + ticket).digest('hex')
-        if (usedProofs.has(key) || usedProofs.size >= 8192) return false
-        usedProofs.set(key, { expires: now + 10 * minute })
-      }
-      cloudVerifications++
-      try {
-        const passed = provider === 'tianai'
-          ? await tianai.verify(entry.answers[key], proof)
-          : await (await getCloud(provider)).verify(proof, req.socket.remoteAddress, id)
-        if (passed !== true) return false
-      } catch { return false } finally { cloudVerifications-- }
-    }
-    return true
+    return entry.expires > Date.now()
   }
   function pendingResponse (id, entry, res) {
     res.status(202).json({
@@ -260,5 +288,5 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     pending.delete(id)
     return true
   }
-  return { active, type, email, totp, challenge, verifyCaptcha, start, verify, sendAlternativeEmail }
+  return { active, type, email, totp, challenge, verifyCaptcha, verifyCaptchaPart, start, verify, sendAlternativeEmail }
 }

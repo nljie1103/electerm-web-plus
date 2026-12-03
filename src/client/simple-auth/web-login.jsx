@@ -17,7 +17,8 @@ import {
 import Main from '../electerm-react/components/main/main.jsx'
 import UiTheme from '../electerm-react/components/main/ui-theme'
 import LoginSceneBoundary from './login-scene-boundary.jsx'
-import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
+import CaptchaGroup from './captcha-group.jsx'
+import useCaptchaVerification from './use-captcha-verification.js'
 import { loginLang, loginText, setLoginLang } from './login-i18n'
 import { defaultTheme, defaultThemeLight } from '../electerm-react/common/theme-defaults'
 import './web-login.styl'
@@ -106,6 +107,8 @@ export default auto(function Login ({ store }) {
   const refreshing = useRef(false)
 
   const t = loginText(lang)
+  const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => setError(''))
+  const captchaReady = !!captcha && !captchaLoading && (!captchaEnabled || (!!captchaProgress.receipt && captchaProgress.expires > Date.now()))
 
   useEffect(() => {
     window.localStorage.removeItem('tokenElecterm')
@@ -188,7 +191,7 @@ export default auto(function Login ({ store }) {
     } else if (submitting.current) {
       return
     }
-    if (!pending && (!captcha || captchaLoading || (captchaEnabled && !captchaComplete(captcha, captchaAnswer)))) {
+    if (!pending && !captchaReady) {
       return setError('captchaRequired')
     }
     submitting.current = true
@@ -196,7 +199,7 @@ export default auto(function Login ({ store }) {
     try {
       const result = await store.login(pending
         ? { challengeId: pending.challengeId, emailCode, totpCode, ...(alternative ? { mfaMethod } : {}) }
-        : { password: pass, captchaId: captcha?.id, captchaAnswer: captchaPayload(captcha, captchaAnswer) })
+        : { password: pass, captchaId: captcha?.id, captchaReceipt: captchaProgress.receipt })
       if (result && typeof result === 'object') {
         setPending(result)
         setMfaMethod('totp')
@@ -271,13 +274,13 @@ export default auto(function Login ({ store }) {
                   <Button
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || (!captcha || captchaLoading || (captchaEnabled && !captchaComplete(captcha, captchaAnswer)))}
+                    disabled={logining || fetchingUser || !pass || !captchaReady}
                     onClick={handleSubmit}
                   />
                 </Space.Compact>
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
                 {captchaEnabled && (
-                  <CaptchaGroup challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
+                  <CaptchaGroup progress={captchaProgress} challenge={captcha} answers={captchaAnswer} setAnswers={setCaptchaAnswer} lang={lang} mode={mode} onError={() => setError('captchaUnavailable')} onRefresh={refreshCaptcha} disabled={captchaLoading || logining} labels={t} />
                 )}
               </>
               )}

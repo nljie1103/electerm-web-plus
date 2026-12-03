@@ -141,7 +141,7 @@ export default function CloudCaptcha ({ challenge, lang, disabled, onProof, onEr
     }, '*')
   }
   if (failed) return <Button size='small' disabled={disabled} onClick={onRefresh}>{refreshLabel}</Button>
-  if (verified) return <span className='plus-captcha-complete' role='status'><CheckCircleOutlined /> {lang === 'zh' ? '验证完成' : 'Verification complete'}</span>
+  if (verified) return <span className='plus-captcha-complete' role='status'><CheckCircleOutlined /> {lang === 'zh' ? '验证数据已提交' : 'Verification data submitted'}</span>
   if (local) return <iframe className='plus-tianai-inline' ref={frame} title={lang === 'zh' ? '天爱验证码' : 'Tianai CAPTCHA'} sandbox='allow-scripts' srcDoc={doc} inert={disabled ? true : undefined} />
   const name = challenge.type === 'tencent' ? (lang === 'zh' ? '腾讯云验证' : 'Tencent verification') : (lang === 'zh' ? '极验验证' : 'GeeTest verification')
   return (

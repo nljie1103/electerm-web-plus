@@ -110,6 +110,19 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return mfa.challenge(req, res)
   }
 
+  async function verifyCaptchaPart (req, res) {
+    res.set('Cache-Control', 'no-store')
+    if (!validOrigin(req)) return res.sendStatus(403)
+    if (!enabled || !req.is('application/json')) return res.sendStatus(400)
+    const current = mfa
+    const currentWhitelist = whitelist
+    const result = await current.verifyCaptchaPart(req, Date.now())
+    if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
+    if (result.status !== 200) return res.sendStatus(result.status)
+    const { status, ...data } = result
+    res.json(data)
+  }
+
   async function login (req, res) {
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
@@ -220,5 +233,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { login, captcha, logout, ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { login, captcha, verifyCaptchaPart, logout, ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }
