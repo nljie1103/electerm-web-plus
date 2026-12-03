@@ -15,7 +15,7 @@ const providers = new Set(['none', 'image', 'slider', 'tianai', 'tencent', 'geet
 function validate (value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid settings')
   for (const [key, v] of Object.entries(value)) {
-    if (!fields.has(key) || typeof v !== 'string' || v.length > 4096 || (v.includes(String.fromCharCode(0)) || /[\r\n]/.test(v))) {
+    if (!fields.has(key) || typeof v !== 'string' || v.length > 4096 || [0, 10, 13].some(code => v.includes(String.fromCharCode(code)))) {
       throw new TypeError('Invalid settings field')
     }
     if (key === 'CAPTCHA_TYPE' && !providers.has(v)) throw new TypeError('Invalid CAPTCHA provider')

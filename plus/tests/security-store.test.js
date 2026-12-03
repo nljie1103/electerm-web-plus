@@ -52,9 +52,10 @@ test('missing, altered or insecure keys fail closed', t => {
 test('normal letters and backslashes are accepted but actual control characters are rejected', t => {
   const store = openSecurityStore(directory(t))
   t.after(() => store.close())
-  const value = 'normal\\route'
+  const value = 'normal' + String.fromCharCode(92) + 'route'
   assert.equal(store.save(0, { SMTP_PASS: value }), 1)
-  for (const bad of ['a\nb', 'a\rb', 'a\0b']) {
+  for (const code of [0, 10, 13]) {
+    const bad = 'a' + String.fromCharCode(code) + 'b'
     assert.throws(() => store.save(1, { SMTP_PASS: bad }), /Invalid/)
   }
   assert.deepEqual(store.read(), { revision: 1, value: { SMTP_PASS: value } })

@@ -111,3 +111,7 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   activity cannot renew it. Anonymous mode is denied. Re-login rotates the
   session. No production write route yet; UI must explicitly request re-login
   and handle consumed authorization. Focused regression 45/45, lint passed.
+
+- Replaced ambiguous escaped regex and test literals with explicit character
+  codes (NUL=0, LF=10, CR=13, backslash=92). Actual control characters now
+  tested; 45/45 focused regression passed, Standard passed. No write API yet.
