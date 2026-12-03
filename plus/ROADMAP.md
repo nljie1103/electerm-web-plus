@@ -115,3 +115,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 - Replaced ambiguous escaped regex and test literals with explicit character
   codes (NUL=0, LF=10, CR=13, backslash=92). Actual control characters now
   tested; 45/45 focused regression passed, Standard passed. No write API yet.
+
+- Added PUT /api/plus/security-settings, JSON-only, authenticated and protected
+  by one-use fresh full login and origin checks. Validates merged settings
+  against the original bootstrap environment inside the revision transaction;
+  invalid updates return 400, stale revisions 409, storage errors 503. Response
+  contains revision metadata only. Existing running policy remains unchanged
+  until restart. Focused tests 45/45 passed; changed-file Standard lint passed.
+  Provider delivery/enrollment verification, explicit rollback UI, browser UI,
+  full build and full suite remain pending. Failed write attempts consume the
+  fresh authorization; re-login before retrying. Recovery remains host-only.

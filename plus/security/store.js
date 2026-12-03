@@ -97,7 +97,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
       db.exec('BEGIN IMMEDIATE')
       try {
         const { revision, value } = read()
-        if (revision !== expectedRevision) throw new Error('Settings revision conflict')
+        if (revision !== expectedRevision) throw Object.assign(new Error('Settings revision conflict'), { code: 'PLUS_REVISION_CONFLICT' })
         const next = { ...value, ...patch }
         validate(next)
         if (validateEffective) validateEffective(Object.freeze(next))

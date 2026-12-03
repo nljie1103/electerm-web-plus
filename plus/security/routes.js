@@ -1,7 +1,8 @@
+import { createLoginMfa } from '../../src/app/lib/login-mfa.js'
 import { openSecurityStore } from './store.js'
 
-// Read-only management surface. Writes require a separate step-up flow.
-export function mountSecuritySettings (app, auth, env, runningRevision) {
+// Settings are staged for restart; never mutate the running authentication policy.
+export function mountSecuritySettings (app, auth, env, runningRevision, bootstrapEnv) {
   if (!env.PLUS_SECURITY_DIR || env.PLUS_SECURITY_RECOVERY === '1' || runningRevision === null) return
   const directory = env.PLUS_SECURITY_DIR
   app.get('/api/plus/security-settings', auth.requireManagementSession, (req, res) => {
@@ -12,6 +13,26 @@ export function mountSecuritySettings (app, auth, env, runningRevision) {
       res.json({ ...saved, runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
+    } finally {
+      store?.close()
+    }
+  })
+  app.put('/api/plus/security-settings', auth.requireFreshManagementSession, (req, res) => {
+    if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).length !== 2 || !Object.hasOwn(body, 'revision') || !Object.hasOwn(body, 'patch')) return res.sendStatus(400)
+    let store
+    try {
+      store = openSecurityStore(directory, {
+        validateEffective: value => {
+          try { createLoginMfa({ ...bootstrapEnv, ...value }) } catch { throw new TypeError('Invalid effective settings') }
+        }
+      })
+      const revision = store.save(body.revision, body.patch)
+      res.json({ revision, runningRevision, restartRequired: revision !== runningRevision })
+    } catch (err) {
+      res.sendStatus(err instanceof TypeError ? 400 : err.code === 'PLUS_REVISION_CONFLICT' ? 409 : 503)
     } finally {
       store?.close()
     }

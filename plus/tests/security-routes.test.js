@@ -21,13 +21,14 @@ test('management settings require real authentication and redact secrets', async
     app.use(express.json())
     const auth = createBrowserAuth(env, '')
     app.post('/login', auth.login)
-    mountSecuritySettings(app, auth, env, 0)
+    mountSecuritySettings(app, auth, env, 0, { ...env })
     const server = app.listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(() => server.close())
     const base = 'http://127.0.0.1:' + server.address().port
     const path = base + '/api/plus/security-settings'
     assert.equal((await fetch(path)).status, enabled ? 401 : 403)
+    assert.equal((await fetch(path, { method: 'PUT', headers: { origin: base } })).status, enabled ? 401 : 403)
     if (!enabled) continue
     const login = await fetch(base + '/login', { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'fixture' }) })
     assert.equal(login.status, 200)
@@ -38,7 +39,32 @@ test('management settings require real authentication and redact secrets', async
     const data = await response.json()
     assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
+    const put = (revision, patch, origin = base) => fetch(path, {
+      method: 'PUT',
+      headers: { ...headers, origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ revision, patch })
+    })
+    const relogin = async () => {
+      const response = await fetch(base + '/login', { method: 'POST', headers: { ...headers, origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'fixture' }) })
+      assert.equal(response.status, 200)
+      headers.cookie = response.headers.get('set-cookie').split(';')[0]
+    }
+    assert.equal((await put(1, { CAPTCHA_TYPE: 'image' }, 'https://invalid.example')).status, 403)
+    assert.equal((await put(1, { ENABLE_TOTP: '1' })).status, 400)
+    assert.equal(store.read().revision, 1)
+    assert.equal((await put(1, { CAPTCHA_TYPE: 'image' })).status, 403)
+    await relogin()
+    assert.equal((await put(0, { CAPTCHA_TYPE: 'image' })).status, 409)
+    await relogin()
+    assert.equal((await put(1, { ENABLE_AUTH: '0' })).status, 400)
+    await relogin()
+    const saved = await put(1, { CAPTCHA_TYPE: 'image' })
+    assert.equal(saved.status, 200)
+    assert.deepEqual(await saved.json(), { revision: 2, runningRevision: 0, restartRequired: true })
+    assert.equal(store.read().value.SMTP_PASS, 'fixture-secret')
+    assert.equal(store.read().value.CAPTCHA_TYPE, 'image')
+    assert.equal(env.CAPTCHA_TYPE, undefined)
   }
   assert.throws(() => store.save(1, { SMTP_HOST: 'bad\nvalue' }), /Invalid/)
-  assert.equal(store.save(1, { SMTP_HOST: 'mail.example' }), 2)
+  assert.equal(store.save(2, { SMTP_HOST: 'mail.example' }), 3)
 })

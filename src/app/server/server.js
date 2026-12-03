@@ -25,6 +25,7 @@ export async function createApp () {
     log.info(`[TLS] loaded ${loadedCount} system CA certificate(s) into main process`)
   }
 
+  const bootstrapEnv = { ...process.env }
   const runningRevision = loadSecuritySettings(process.env)
   const auth = createBrowserAuth(process.env, basePath)
   const app = express()
@@ -55,7 +56,7 @@ export async function createApp () {
   )
   app.set('x-powered-by', false)
 
-  mountSecuritySettings(app, auth, process.env, runningRevision)
+  mountSecuritySettings(app, auth, process.env, runningRevision, bootstrapEnv)
   httpRoutes(app, auth)
   wsRoutes(app, auth)
   // Widget stylesheets are applied in the renderer, so a widget's css has to
