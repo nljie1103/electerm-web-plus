@@ -5,13 +5,14 @@ import {
   ConfigProvider,
   Input,
   Radio,
-  Space,
   Spin,
   Typography,
   theme as antdTheme
 } from 'antd'
 import {
   ArrowRightOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
   Loading3QuartersOutlined
 } from '@ant-design/icons'
 import Main from '../electerm-react/components/main/main.jsx'
@@ -86,7 +87,7 @@ export default auto(function Login ({ store }) {
 })
 
 function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
-  const [pass, setPass] = useState('')
+  const [passwordVisible, setPasswordVisible] = useState(false)
   const [error, setError] = useState('')
   const [captcha, setCaptcha] = useState(null)
   const [captchaAnswer, setCaptchaAnswer] = useState({})
@@ -127,12 +128,6 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const captchaReady = !!captcha && !captchaLoading && (!captchaEnabled || (!!captchaProgress.receipt && captchaProgress.expires > Date.now()))
 
   useEffect(() => {
-    if (!captchaReady) return
-    const actual = passwordInput.current?.input?.value
-    if (typeof actual === 'string' && actual !== pass) setPass(actual)
-  }, [captchaReady])
-
-  useEffect(() => {
     window.localStorage.removeItem('tokenElecterm')
     store.getConstants()
   }, [])
@@ -150,11 +145,6 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
     } catch {
       // Storage may be unavailable. Keep the choice for this visit.
     }
-  }
-
-  const handlePassChange = e => {
-    setPass(e.target.value)
-    setError('')
   }
 
   const refreshCaptcha = async (force = false) => {
@@ -196,7 +186,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const restart = () => {
     setPending(null)
     setMfaMethod('totp')
-    setPass('')
+    setPasswordVisible(false)
     setEmailCode('')
     setTotpCode('')
     setError('')
@@ -215,11 +205,13 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   }
 
   const handleSubmit = async () => {
-    if (pending && !mfaReady) return
-    if (!pending && !pass) {
+    if (logining || fetchingUser || submitting.current || (pending && !mfaReady)) return
+    // Read the native field at submit time. Browser password managers may
+    // autofill without dispatching input/change events. Never gate CAPTCHA
+    // readiness on a cached password value.
+    const password = pending ? '' : passwordInput.current?.value || ''
+    if (!pending && !password) {
       return setError('passwordRequired')
-    } else if (submitting.current) {
-      return
     }
     if (!pending && !captchaReady) {
       return setError('captchaRequired')
@@ -229,11 +221,11 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
     try {
       const result = await store.login(pending
         ? { challengeId: pending.challengeId, emailCode, totpCode, ...(alternative ? { mfaMethod } : {}) }
-        : { password: pass, captchaId: captcha?.id, captchaReceipt: captchaProgress.receipt })
+        : { password, captchaId: captcha?.id, captchaReceipt: captchaProgress.receipt })
       if (result && typeof result === 'object') {
         setPending(result)
         setMfaMethod('totp')
-        setPass('')
+        setPasswordVisible(false)
         setCaptcha(null)
         setCaptchaAnswer({})
       } else if (result) {
@@ -286,25 +278,36 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
               )
             : (
               <>
-                <Space.Compact block>
-                  <Input.Password
-                    ref={passwordInput}
-                    value={pass}
-                    aria-describedby={error ? 'login-error' : undefined}
-                    aria-invalid={error === 'passwordRequired' || error === 'incorrectPassword'}
-                    readOnly={logining || fetchingUser}
-                    onChange={handlePassChange}
-                    onInput={handlePassChange}
-                    placeholder={t.password}
-                    onPressEnter={handleSubmit}
-                  />
+                <form className='plus-password-form' onSubmit={event => { event.preventDefault(); handleSubmit() }}>
+                  <div className='plus-password-field'>
+                    <input
+                      ref={passwordInput}
+                      name='password'
+                      type={passwordVisible ? 'text' : 'password'}
+                      autoComplete='current-password'
+                      aria-label={t.password}
+                      aria-describedby={error ? 'login-error' : undefined}
+                      aria-invalid={error === 'passwordRequired' || error === 'incorrectPassword'}
+                      readOnly={logining || fetchingUser}
+                      onInput={() => setError('')}
+                      placeholder={t.password}
+                    />
+                    <button
+                      type='button'
+                      className='plus-password-visibility'
+                      aria-label={passwordVisible ? (lang === 'zh' ? '隐藏密码' : 'Hide password') : (lang === 'zh' ? '显示密码' : 'Show password')}
+                      aria-pressed={passwordVisible}
+                      onClick={() => setPasswordVisible(value => !value)}
+                    >{passwordVisible ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+                    </button>
+                  </div>
                   <Button
+                    htmlType='submit'
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || !pass || !captchaReady}
-                    onClick={handleSubmit}
+                    disabled={logining || fetchingUser || !captchaReady}
                   />
-                </Space.Compact>
+                </form>
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
                 {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
