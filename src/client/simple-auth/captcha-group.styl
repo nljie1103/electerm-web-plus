@@ -148,6 +148,12 @@
     border 0
     vertical-align top
 .plus-native-recaptcha .plus-native-captcha-widget
+  // Google's anchor document uses the default color scheme even when its
+  // actual widget theme is dark. Match the embedded document's scheme so
+  // Chromium does not paint an opaque light canvas in the transparent edges.
+  // The SDK theme option still controls the actual checkbox colors.
+  iframe
+    color-scheme normal
   > div > div
     background transparent
     line-height 0
