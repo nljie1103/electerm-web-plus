@@ -324,3 +324,32 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   listing; complete UI interaction test was not finished. HTTP integration
   tests verified creation, reset, disable/enable, unauthorized and
   cross-origin rejection, and restricted account login denial.
+
+## v6.0.6-plus.55 — Shared SSH inventory and per-resource roles
+
+- Existing administrator can create, replace and retire separate shared SSH
+  resources from the native account-management panel. The new resource
+  inventory is intentionally separate from upstream personal bookmarks.
+  Stored credentials remain encrypted in the existing vault, catalog reads
+  expose only explicit metadata, and managed resources require a trusted
+  SHA256 host key fingerprint. Password or private-key authentication can
+  be provisioned; edits require re-entering credentials. To avoid carrying
+  authorizations over to a replacement host, revoke all grants before
+  updating or retiring a resource.
+- Per-server assignments compile viewer, connect, operator and custom presets
+  to exact Casbin user/resource/action grants. No default grants. Operator
+  currently means terminal and SFTP access, not bookmark management or admin.
+  Custom grants enforce view/connect/list dependencies; local shell, arbitrary
+  network fetch, export, credential reading, user and security administration
+  cannot be granted through this interface. Host-provisioned inherited roles
+  remain untouched. Policy and resource revision conflicts fail closed.
+- HTTP/SQLite/Casbin tests confirm authorization, revocation, stale revision
+  rejection, encrypted persistence and metadata-only responses. Native
+  Chromium created a shared SSH resource and assigned connect-only access;
+  a separate database check confirmed the persisted grant and denied upload.
+  Focused regression 120/120 and production Vite build passed.
+- Still gated: independent login/MFA, restricted SSH/SFTP runtime including
+  actual host-key checking, active connection revocation, personal workspace
+  and per-group/global role administration, resource editor delegation and
+  cross-boundary acceptance. No new account can enter the existing upstream
+  workspace. SSH/SFTP ACLs are not a replacement for remote OS permissions.

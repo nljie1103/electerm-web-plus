@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 128 && !/[^a-zA-Z0-9_-]/.test(id)
-const fields = new Set(['host', 'port', 'username', 'password', 'privateKey', 'passphrase'])
+const fields = new Set(['host', 'port', 'username', 'password', 'privateKey', 'passphrase', 'label', 'hostKeySha256'])
 
 function validate (value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid SSH connection')
@@ -16,6 +16,8 @@ function validate (value) {
       throw new TypeError('Invalid SSH connection field')
     }
   }
+  if (value.label !== undefined && (typeof value.label !== 'string' || !value.label.trim() || value.label.length > 100 || Array.from(value.label).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))) throw new TypeError('Invalid resource label')
+  if (value.hostKeySha256 !== undefined && (typeof value.hostKeySha256 !== 'string' || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(value.hostKeySha256) || Buffer.from(value.hostKeySha256.slice(7), 'base64').toString('base64').replace(/=$/, '') !== value.hostKeySha256.slice(7))) throw new TypeError('Invalid SSH host key fingerprint')
   if (typeof value.host !== 'string' || !value.host || value.host.length > 253 || /[\s/]/.test(value.host) ||
     typeof value.username !== 'string' || !value.username || value.username.length > 256 ||
     /[\r\n]/.test(value.username) || !Number.isInteger(value.port)) throw new TypeError('Incomplete SSH connection')
@@ -60,6 +62,8 @@ export function openVault (directory, { accounts, policy } = {}) {
         seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, resource_id TEXT NOT NULL,
         actor_id TEXT NOT NULL, event TEXT NOT NULL)`)
     const get = db.prepare('SELECT * FROM connections WHERE resource_id=?')
+    const owned = db.prepare('SELECT * FROM connections WHERE owner_id=? ORDER BY resource_id LIMIT 257')
+    const count = db.prepare('SELECT count(*) AS count FROM connections WHERE owner_id=?')
     const put = db.prepare('INSERT INTO connections VALUES (?,?,?,?) ON CONFLICT(resource_id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
     const retired = db.prepare('SELECT resource_id FROM retired_resources WHERE resource_id=?')
     const retire = db.prepare('INSERT INTO retired_resources VALUES (?)')
@@ -102,11 +106,27 @@ export function openVault (directory, { accounts, policy } = {}) {
       return current
     }
     return Object.freeze({
-      // Host-only provisioning, not an authorization boundary for browser users.
+      // Trusted administrator provisioning only. Catalog projections never
+      // return password, private key, passphrase or the encrypted blob.
+      catalog (ownerId) {
+        if (!validId(ownerId)) throw new TypeError('Invalid owner')
+        const rows = owned.all(ownerId)
+        if (rows.length > 256) throw new Error('Resource capacity exceeded')
+        return rows.map(row => {
+          const value = decrypt(row)
+          return { ...metadata(row), label: value.label || row.resource_id, host: value.host, port: value.port, username: value.username, hostKeySha256: value.hostKeySha256 || null }
+        })
+      },
+      resource (resourceId, ownerId) {
+        const row = get.get(resourceId)
+        return row?.owner_id === ownerId ? metadata(row) : null
+      },
+      // Trusted provisioning, not an authorization boundary for browser users.
       save (resourceId, ownerId, revision, value) {
         validate(value)
         return transaction(() => {
           requireRevision(resourceId, ownerId, revision)
+          if (revision === 0 && ownerId === 'plus-admin' && count.get(ownerId).count >= 256) throw new Error('Resource capacity reached')
           put.run(resourceId, ownerId, revision + 1, encrypt(resourceId, ownerId, revision + 1, value))
           audit.run(Date.now(), resourceId, 'host', 'save')
           return metadata(get.get(resourceId))

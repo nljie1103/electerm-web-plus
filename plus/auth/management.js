@@ -1,6 +1,7 @@
 // Only the existing authenticated single-user administrator may provision
 // future accounts. These accounts cannot sign in to the upstream workspace.
 import { resolve } from 'node:path'
+import { mountResourceManagement } from './resource-management.js'
 import { openAccountStore, validAccountName, validAccountPassword } from './accounts.js'
 
 const path = '/api/plus/accounts'
@@ -37,6 +38,7 @@ export function mountAccountManagement (app, auth, directory) {
       } finally { if (mutation) pending-- }
     }
   }
+  mountResourceManagement(app, auth, resolve(directory, 'multi-user'), store)
   app.get(path, protect, route((req, res, accounts) => {
     const after = req.query.after ?? ''
     res.json({ mode: 'preparation', loginEnabled: false, ...accounts.list(after, 100) })
