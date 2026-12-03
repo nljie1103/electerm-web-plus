@@ -14,7 +14,7 @@ function digest (value) {
   return createHash('sha256').update(value).digest()
 }
 
-export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifetimeMs = 12 * 60 * minute, mfaOptions } = {}) {
+export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifetimeMs = 12 * 60 * minute, mfaOptions, recordAudit } = {}) {
   const host = env.HOST
   const enabled = !!env.ENABLE_AUTH
   if (enabled && !env.SERVER_PASS?.trim()) {
@@ -38,6 +38,14 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
   }
   const sessions = new Map()
   const failures = new Map()
+  let lastFailureAudit = 0
+  function audit (event) {
+    if (typeof recordAudit !== 'function') return true
+    try { recordAudit(event); return true } catch {
+      console.warn('Security audit unavailable')
+      return false
+    }
+  }
 
   function revoke (id) {
     const session = sessions.get(id)
@@ -122,10 +130,15 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       const count = (failures.get(ip)?.count || 0) + 1
       const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
       failures.set(ip, { count, retry: now + delay, until: now + 15 * minute })
+      if (now - lastFailureAudit >= 1000) {
+        lastFailureAudit = now
+        audit('login-failure')
+      }
       console.warn('Login failed from', ip)
       return res.sendStatus(401)
     }
     if (!completing && (mfa.email || mfa.totp)) return mfa.start(req, res, now)
+    if (!audit('login-success')) return res.sendStatus(503)
     failures.delete(ip)
 
     revoke(sessionId(req))
@@ -143,6 +156,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
 
   function logout (req, res) {
     if (!validOrigin(req) || !matchesSessionOrigin(req)) return res.sendStatus(403)
+    if (lookup(req)) audit('logout')
     revoke(sessionId(req))
     res.clearCookie(cookieName, cookieOptions(req)).set('Cache-Control', 'no-store').sendStatus(204)
   }

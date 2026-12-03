@@ -198,3 +198,13 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   before restart. Unit/HTTP tests use a mock transport and no live credentials.
   Focused 57/57 passed, changed-file lint passed. Per-user email enrollment
   remains blocked on end-to-end multi-user identity integration.
+
+- Integrated bounded single-user security audit (10,000 recent entries):
+  transactionally records configuration save/restore and recovery-code
+  generation/consumption, records successful login/logout, throttled failed
+  login samples, and SMTP test start/outcome. Authenticated paged read API
+  and recent-event UI; no credentials, codes, request bodies or session IDs
+  in audit rows. Login with configured audit fails closed on storage failure;
+  logout still revokes. Not tamper-proof against the service/host account.
+  Added explicit startup gate refusing PLUS_MULTI_USER enablement while
+  upstream process-global dispatchers are not isolated.

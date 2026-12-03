@@ -20,6 +20,22 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
+  app.get('/api/plus/security-settings/audit', auth.requireManagementSession, (req, res) => {
+    const before = req.query.before === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.before)
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit)
+    if (Object.keys(req.query).some(key => !['before', 'limit'].includes(key)) ||
+      (req.query.before !== undefined && typeof req.query.before !== 'string') ||
+      (req.query.limit !== undefined && typeof req.query.limit !== 'string')) return res.sendStatus(400)
+    let store
+    try {
+      store = openSecurityStore(directory)
+      res.json({ entries: store.listAudit(before, limit) })
+    } catch (err) {
+      res.sendStatus(err instanceof TypeError ? 400 : 503)
+    } finally {
+      store?.close()
+    }
+  })
   function write (req, res, restore = false) {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
@@ -63,6 +79,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const saved = store.read()
       if (saved.revision !== body.revision) return res.sendStatus(409)
       effective = { ...bootstrapEnv, ...saved.value }
+      store.recordAudit('smtp-test-start', body.revision)
     } catch {
       return res.sendStatus(503)
     } finally {
@@ -72,8 +89,17 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     lastMailTest = Date.now()
     try {
       await testEmail(effective)
-      res.json({ accepted: true, revision: body.revision })
+      let auditRecorded = true
+      try {
+        const auditStore = openSecurityStore(directory)
+        try { auditStore.recordAudit('smtp-test-success', body.revision) } finally { auditStore.close() }
+      } catch { auditRecorded = false }
+      res.json({ accepted: true, revision: body.revision, ...(auditRecorded ? {} : { auditRecorded: false }) })
     } catch {
+      try {
+        const auditStore = openSecurityStore(directory)
+        try { auditStore.recordAudit('smtp-test-failure', body.revision) } finally { auditStore.close() }
+      } catch { /* Do not expose storage or transport errors. */ }
       res.sendStatus(503)
     } finally {
       testingMail = false

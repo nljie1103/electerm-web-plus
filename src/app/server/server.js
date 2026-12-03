@@ -1,4 +1,5 @@
 import express from 'express'
+import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
 import { openSecurityStore } from '../../../plus/security/store.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
@@ -21,6 +22,7 @@ import globalState from './global-state.js'
 import { configure as configureCssBus } from '../widgets/css-bus.js'
 
 export async function createApp () {
+  assertSingleUserMode(process.env)
   const loadedCount = applySystemCAsToGlobalAgent()
   if (loadedCount > 0) {
     log.info(`[TLS] loaded ${loadedCount} system CA certificate(s) into main process`)
@@ -31,6 +33,12 @@ export async function createApp () {
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
   const recoverySecret = process.env.TOTP_SECRET
   const auth = createBrowserAuth(process.env, basePath, {
+    recordAudit: recoveryDirectory
+      ? event => {
+        const store = openSecurityStore(recoveryDirectory)
+        try { store.recordAudit(event, runningRevision) } finally { store.close() }
+      }
+      : undefined,
     mfaOptions: recoveryDirectory
       ? {
           consumeRecoveryCode: code => {
