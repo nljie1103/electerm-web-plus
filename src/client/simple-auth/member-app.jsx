@@ -118,6 +118,7 @@ function MemberLogin () {
               <Input.Password aria-label={t('Password', '密码')} placeholder={t('Password', '密码')} name='password' autoComplete='current-password' maxLength={1024} />
               {loading && <Spin size='small' />}
               {captcha && captcha.type !== 'none' && <CaptchaGroup key={captcha.id} challenge={captcha} answers={answers} setAnswers={setAnswers} lang={lang} mode='dark' labels={labels} progress={progress} onError={() => setError(t('CAPTCHA failed. Retry.', '验证码加载失败，请重试。'))} onRefresh={refresh} allowRefresh={!loading && !busy} disabled={loading || busy} />}
+              {captcha?.ipWhitelisted === true && <p className='member-muted'>{t('Trusted IP matched. Only your username and password are required.', '当前 IP 已命中白名单，仅需用户名和密码。')}</p>}
               {!captcha && !loading && <Button onClick={refresh}>{t('Reload verification', '刷新验证')}</Button>}
             </>
             )}

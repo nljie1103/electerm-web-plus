@@ -251,3 +251,71 @@ test('member combined cloud CAPTCHA receipts distinguish incorrect credentials f
   assert.match(success.headers.get('set-cookie'), /^electerm_member=/)
   assert.deepEqual(calls, ['hcaptcha', 'recaptcha', 'hcaptcha', 'recaptcha'])
 })
+
+test('member whitelist shares live trusted IP policy, requires password, skips factors and binds sessions', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'plus-member-ip-'))
+  const app = express()
+  app.use(express.json())
+  const env = {
+    ENABLE_AUTH: '1', HOST: '127.0.0.1', SERVER_PASS: 'fixture-admin-password',
+    CAPTCHA_TYPE: 'image', ENABLE_TOTP: '1', TOTP_SECRET: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+    ENABLE_IP_WHITELIST: '1', IP_WHITELIST: '198.51.100.0/24',
+    PLUS_LOGIN_IP_SOURCE: 'trusted-proxy', PLUS_TRUSTED_PROXY_IPS: '127.0.0.1'
+  }
+  const audit = []
+  const options = { characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }) }
+  const auth = createBrowserAuth(env, '', { mfaOptions: options, recordAudit: event => audit.push(event) })
+  app.post('/api/login', auth.login)
+  const db = async () => []
+  const accounts = mountAccountManagement(app, auth, root, db)
+  const member = mountMemberRuntime(app, auth, root, accounts, db, env, '', { mfaOptions: options })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { member.invalidate(); server.close(); rmSync(root, { recursive: true, force: true }) })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const path = '/api/plus/member'
+  const trusted = '198.51.100.10'
+  const outside = '203.0.113.10'
+  const req = (route, body, ip = trusted, cookie = '', method = 'POST', extra = {}) => fetch(base + route, {
+    method, headers: { origin: base, cookie, 'content-type': 'application/json', ...(ip ? { 'x-forwarded-for': ip } : {}), ...extra },
+    body: JSON.stringify(body)
+  })
+  const post = (route, body = {}, ip = trusted, cookie = '', extra = {}) => req(path + route, body, ip, cookie, 'POST', extra)
+  const admin = (await req('/api/login', { password: env.SERVER_PASS })).headers.get('set-cookie').split(';')[0]
+  const created = await req('/api/plus/accounts', { name: 'fixture', password: 'fixture-account-password' }, trusted, admin)
+  assert.equal(created.status, 201)
+  assert.equal((await req('/api/plus/member-mode', { enabled: true }, trusted, admin, 'PUT')).status, 200)
+  const credentials = { username: 'fixture', password: 'fixture-account-password' }
+  assert.deepEqual(await (await post('/captcha')).json(), { type: 'none', ipWhitelisted: true })
+  assert.equal((await post('/login', { ...credentials, password: 'wrong-password' })).status, 401)
+  assert.equal((await post('/login', credentials, outside)).status, 401)
+  assert.equal((await post('/login', credentials, null, '', { 'x-real-ip': trusted })).status, 401)
+  assert.equal((await post('/login', credentials, trusted + ', ' + outside)).status, 401)
+  const login = await post('/login', credentials)
+  assert.equal(login.status, 200)
+  assert.deepEqual(await login.json(), { ok: true })
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  assert.equal((await post('/status', {}, trusted, cookie)).status, 200)
+  assert.equal((await post('/native/config', {}, '198.51.100.11', cookie)).status, 401)
+  assert.equal((await post('/status', {}, trusted, cookie)).status, 401)
+  assert.equal(audit.filter(event => event === 'login-whitelist-success').length, 2)
+  // Outside the whitelist, CAPTCHA is still required and the configured TOTP
+  // enrollment requirement is enforced after a valid password and proof.
+  const challenge = await post('/captcha', {}, outside)
+  const cc = challenge.headers.get('set-cookie').split(';')[0]
+  const batch = await challenge.json()
+  assert.notEqual(batch.ipWhitelisted, true)
+  const proof = await post('/captcha/verify', { captchaId: batch.id, part: 'image', proof: 'ABCD2' }, outside, cc)
+  assert.equal(proof.status, 200)
+  const result = await post('/login', { ...credentials, captchaId: batch.id, captchaReceipt: (await proof.json()).receipt }, outside, cc)
+  assert.equal(result.status, 409)
+  assert.equal((await result.json()).error, 'totp-enrollment-required')
+  const login2 = await post('/login', credentials)
+  const cookie2 = login2.headers.get('set-cookie').split(';')[0]
+  const disabled = { ...env, ENABLE_IP_WHITELIST: '0' }
+  auth.prepareMfa(disabled)({ headers: { cookie: admin } })
+  member.invalidate()
+  assert.equal((await post('/status', {}, trusted, cookie2)).status, 401)
+  assert.notEqual((await (await post('/captcha')).json()).ipWhitelisted, true)
+  assert.equal((await post('/login', credentials)).status, 401)
+})

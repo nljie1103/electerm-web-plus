@@ -34,14 +34,23 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
     } catch { return false }
   }
   return Object.freeze({
-    issue (principal, origin) {
+    issue (principal, origin, bypassIp = null) {
       if (!accounts.isCurrent(principal) || typeof origin !== 'string' || !URL.canParse(origin) || new URL(origin).origin !== origin || !/^https?:/.test(origin)) throw new Error('Invalid authenticated principal')
       for (const [id, entry] of sessions) lookup(id, entry.origin, false)
       if (sessions.size >= maxSessions) throw new Error('Session capacity reached')
       const id = randomBytes(32).toString('hex')
       const now = clock()
-      sessions.set(id, { principal: Object.freeze({ id: principal.id, version: principal.version, active: true }), origin, expires: now + lifetimeMs, lastUsed: now, resources: new Map() })
+      sessions.set(id, { principal: Object.freeze({ id: principal.id, version: principal.version, active: true }), origin, bypassIp, expires: now + lifetimeMs, lastUsed: now, resources: new Map() })
       return id
+    },
+    checkIp (id, origin, matchedIp) {
+      const entry = lookup(id, origin, false)
+      if (!entry) return false
+      if (entry.bypassIp && entry.bypassIp !== matchedIp) {
+        revoke(id)
+        return false
+      }
+      return true
     },
     principal (id, origin, touch = true) {
       return lookup(id, origin, touch)?.principal || null

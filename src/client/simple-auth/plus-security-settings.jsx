@@ -402,7 +402,7 @@ export default function SecuritySettings () {
                   <h3>{t('Login IP whitelist', '登录 IP 白名单')}</h3>
                   <Switch aria-label={t('Enable IP whitelist', '启用 IP 白名单')} checked={whitelistEnabled} disabled={busy || (!ipSourceReady && !whitelistEnabled)} onChange={v => update('ENABLE_IP_WHITELIST', v ? '1' : '0')} />
                 </div>
-                <p className='plus-security-muted'>{t('Matching IP addresses require only the login password. All other addresses follow the normal verification policy.', '白名单 IP 仅需输入登录密码，无须人机验证码、邮箱验证码或身份验证器验证码；其他 IP 仍按原策略验证。')}</p>
+                <p className='plus-security-muted'>{t('Applies to administrators and members. Matching IP addresses skip CAPTCHA and two-factor verification; account credentials are still required.', '管理员与普通用户共用白名单。命中时免除人机验证及二次验证，但仍须输入各自的登录凭据；其他 IP 仍按原策略验证。')}</p>
                 <Space wrap>
                   <Tag>{t('Current verified IP', '当前可信 IP')}: {data.ipWhitelist?.currentIp || t('Unavailable', '无法确认')}</Tag>
                   {data.ipWhitelist?.matched && <Tag color='green'>{t('Matched', '已命中白名单')}</Tag>}

@@ -476,3 +476,19 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   All personal-data/ACL tests use synthetic accounts. Native SSH and SFTP,
   AI capability isolation, and a unified native login require further
   acceptance before the compatibility renderer can be retired.
+
+## v6.0.6-plus.61 — Shared login IP whitelist
+
+- Members now use the live administrator whitelist and trusted IP resolver.
+  Matching IPs skip CAPTCHA and second-factor login challenges, but still
+  require the member's own valid account credentials; other IPs retain the
+  original verification policy. Enrollment and management permissions are
+  unchanged.
+- Member sessions issued through the whitelist bind to the exact verified
+  client IP. Each protected member HTTP operation checks the binding and
+  revokes the session and attached resources on mismatch. Policy changes
+  continue to revoke member sessions. Whitelist sign-ins are audited.
+- Added a real HTTP regression test for trusted-proxy header validation,
+  wrong passwords, CAPTCHA/TOTP requirements outside the whitelist,
+  IP changes, policy disabling and audit recording. All 260 Node unit tests
+  passed; no live user credentials were used.

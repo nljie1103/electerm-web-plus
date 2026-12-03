@@ -247,5 +247,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

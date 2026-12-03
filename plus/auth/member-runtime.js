@@ -59,6 +59,11 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   const failures = new Map()
   const terminals = new Map()
   const ipSource = createIpSource(env)
+  // Use the live administrator policy and its trusted IP resolver, not a second whitelist.
+  const whitelistIp = req => {
+    const status = auth.ipWhitelistStatus(req)
+    return status.matched ? status.currentIp : null
+  }
   const requireTotp = () => flag(env.ENABLE_EMAIL_2FA) || flag(env.ENABLE_TOTP)
   function captchaEngine () {
     mfa ??= createLoginMfa({ ...env, ENABLE_EMAIL_2FA: '0', ENABLE_TOTP: '0' }, { ...mfaOptions, securityState })
@@ -144,6 +149,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     res.json({ enrolled: true, required: requireTotp() })
   }))
   app.post(path + '/captcha', member((req, res) => {
+    if (whitelistIp(req)) return res.json({ type: 'none', ipWhitelisted: true })
     const engine = captchaEngine()
     if (engine.type === 'none') return engine.challenge(req, res)
     const existing = getCookie(req, challengeCookie)
@@ -158,9 +164,9 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     const { status, ...data } = result
     res.status(status).json(data)
   }))
-  function issue (req, res, sessions, account) {
+  function issue (req, res, sessions, account, bypassIp = null) {
     sessions.revoke(getCookie(req, cookie))
-    res.cookie(cookie, sessions.issue(account, req.headers.origin), options(req)).json({ ok: true })
+    res.cookie(cookie, sessions.issue(account, req.headers.origin, bypassIp), options(req)).json({ ok: true })
   }
   app.post(path + '/login', member(async (req, res, { accounts, factors, sessions }) => {
     const now = Date.now()
@@ -186,12 +192,18 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     }
     if (typeof req.body?.username !== 'string' || typeof req.body?.password !== 'string' || Buffer.byteLength(req.body.password) > 1024) return fail('member-credentials-invalid')
     const engine = captchaEngine()
-    // Member authentication never uses the administrator IP whitelist.
-    if (!await engine.verifyCaptcha(req, now)) return fail('member-captcha-invalid')
+    const bypassIp = whitelistIp(req)
+    if (!bypassIp && !await engine.verifyCaptcha(req, now)) return fail('member-captcha-invalid')
     let account
     try { account = await accounts.authenticate(req.body.username, req.body.password) } catch { return res.sendStatus(429) }
     if (!enabled || generation !== epoch || engine !== mfa) return res.sendStatus(409)
     if (!account || !accounts.isCurrent(account)) return fail('member-credentials-invalid')
+    if (bypassIp) {
+      if (whitelistIp(req) !== bypassIp) return res.sendStatus(409)
+      if (!auth.auditWhitelistLogin()) return res.sendStatus(503)
+      failures.delete(ip)
+      return issue(req, res, sessions, account, bypassIp)
+    }
     if (factors.has(account.id)) {
       if (pending.size >= 1024) return res.sendStatus(429)
       const browser = getCookie(req, challengeCookie) || token()
@@ -207,6 +219,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   const authorized = (fn, touch = true) => member(async (req, res, state) => {
     const sid = getCookie(req, cookie)
     const origin = req.headers.origin
+    if (!state.sessions.checkIp(sid, origin, whitelistIp(req))) return res.sendStatus(401)
     const principal = state.sessions.principal(sid, origin, touch)
     if (!principal || !enabled) return res.sendStatus(401)
     await fn(req, res, { ...state, sid, origin, principal })
