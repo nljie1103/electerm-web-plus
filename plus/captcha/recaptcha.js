@@ -22,7 +22,7 @@ export function createRecaptcha (env, request = globalThis.fetch) {
       if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
         Object.keys(proof).length !== 1 || !Object.hasOwn(proof, 'token') ||
         typeof proof.token !== 'string' || !proof.token || proof.token.length > 4096) return false
-      const event = { token: proof.token, siteKey: sitekey }
+      const event = { token: proof.token, siteKey: sitekey, expectedAction: action }
       if (isIP(ip)) event.userIpAddress = ip
       try {
         const response = await request('https://recaptchaenterprise.googleapis.com/v1/projects/' + project + '/assessments', {
@@ -32,14 +32,23 @@ export function createRecaptcha (env, request = globalThis.fetch) {
           redirect: 'error',
           signal: AbortSignal.timeout(8000)
         })
-        if (!response.ok) return false
+        if (!response.ok) {
+          console.warn('[reCAPTCHA] assessment HTTP', response.status)
+          return false
+        }
         const result = await response.json()
         const score = result?.riskAnalysis?.score
-        return result?.tokenProperties?.valid === true &&
-          result.tokenProperties.hostname === hostname &&
-          (!result.tokenProperties.action || result.tokenProperties.action === action) &&
-          typeof score === 'number' && Number.isFinite(score) && score >= Number(threshold) && score <= 1
-      } catch { return false }
+        let reason
+        if (result?.tokenProperties?.valid !== true) reason = 'token-invalid'
+        else if (result.tokenProperties.hostname !== hostname) reason = 'hostname-mismatch'
+        else if (result.tokenProperties.action !== action) reason = 'action-mismatch'
+        else if (!(typeof score === 'number' && Number.isFinite(score) && score >= Number(threshold) && score <= 1)) reason = 'risk-score-rejected'
+        if (reason) console.warn('[reCAPTCHA] assessment rejected:', reason)
+        return !reason
+      } catch {
+        console.warn('[reCAPTCHA] assessment network or response error')
+        return false
+      }
     }
   })
 }

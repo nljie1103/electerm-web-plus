@@ -69,7 +69,7 @@
 2. 显示名称可自行填写，例如 Electerm Web Plus；平台选择网站 / Web。
 3. 域名中添加实际登录页的主机名，例如 `login.example.com`。不要填写 `https://`、路径、端口、尾部斜杠或其他域名。保留域名校验。
 4. 在额外设置（Next Step / Additional settings）打开 Will you use challenges?（是否使用挑战），选择复选框挑战的安全级别。创建后确认 Type 显示 Website · Checkbox，若显示 Website · Score 则不能用于当前组件。不要选择纯评分、Invisible 或策略挑战密钥。已有密钥应检查类型，不合适则创建新的。
-5. 创建后进入密钥详情，复制网站密钥详情中的 ID（Key ID），填入项目的「复选框站点密钥」。不要复制其下方的 Secret key；两者格式相似但用途不同。这不是旧版 secret key。
+5. 创建后进入密钥详情，复制网站密钥详情中的 ID（Key ID），填入项目的「网站密钥 ID（复选框）」。不要复制其下方的 Secret key；两者格式相似但用途不同。这不是旧版 secret key。
 
 ### 第四步：创建 Google Cloud API key（最容易漏掉）
 
@@ -101,18 +101,18 @@
 | 组件成功但后端失败 | Enterprise API 是否启用；API key 与网站密钥是否同项目；API 限制是否包含 Enterprise API；IP 限制是否匹配服务器；额度及评分 |
 | Google 网络加载失败 | 浏览器可访问 google.com/recaptcha；服务器可访问 recaptchaenterprise.googleapis.com；检查防火墙及地域网络 |
 
-显式渲染 Checkbox 模式在官方评估文档中说明可能没有 action；当前适配不强制空 action 失败，但拒绝与 LOGIN 冲突的非空 action。仍必须通过官方评估的 tokenProperties.valid、精确 hostname 与数值风险评分校验，不会因前端成功就放行。
+官方显式渲染配置 action=LOGIN，评估请求使用 expectedAction=LOGIN，并严格核对返回 action。仍必须通过官方评估的 tokenProperties.valid、精确 hostname 与数值风险评分校验，不会因前端成功就放行。
 
 [创建网站密钥](https://docs.cloud.google.com/recaptcha/docs/create-key-website) · [显式渲染复选框](https://docs.cloud.google.com/recaptcha/docs/instrument-web-pages-with-checkbox) · [创建评估](https://docs.cloud.google.com/recaptcha/docs/create-assessment-website) · [API key 管理](https://docs.cloud.google.com/docs/authentication/api-keys)
 
 ---|:---|
 | Project ID | `RECAPTCHA_PROJECT_ID` |
-| Checkbox 网站密钥 | `RECAPTCHA_SITE_KEY` |
+| 网站密钥 ID（复选框） | `RECAPTCHA_SITE_KEY` |
 | Google Cloud API key（秘密） | `RECAPTCHA_API_KEY` |
 | 实际登录主机名 | `RECAPTCHA_HOSTNAME` |
 | 最低风险评分 | `RECAPTCHA_MIN_SCORE`（默认 0.5；0.1–1.0，按 0.1 递增） |
 
-不要把旧版 reCAPTCHA Secret key、OAuth 客户端密钥或服务账户 JSON 填入 API key 字段。显式渲染 Checkbox 模式的评估可能不返回 action；服务端要求 token 有效、域名正确、评分达到阈值，若返回非空 action 则须为 LOGIN；额度耗尽或缺少评分会拒绝登录。新站点应通过实际流量验收后再调整阈值。
+不要把旧版 reCAPTCHA Secret key、OAuth 客户端密钥或服务账户 JSON 填入 API key 字段。显式渲染 Checkbox 模式使用 LOGIN 操作，服务端要求 token 有效、域名正确、action 为 LOGIN、评分达到阈值；额度耗尽或缺少评分会拒绝登录。新站点应通过实际流量验收后再调整阈值。
 
 [创建网站密钥](https://docs.cloud.google.com/recaptcha/docs/create-key-website) · [创建评估](https://docs.cloud.google.com/recaptcha/docs/create-assessment-website) · [API key 管理](https://docs.cloud.google.com/docs/authentication/api-keys)
 

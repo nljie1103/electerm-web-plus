@@ -65,8 +65,13 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
     let disposed = false
     let failed = false
     let api
+    let delivered = false
     let widget
-    const host = root.current
+    const parent = root.current
+    // Google retains widget registrations for the lifetime of a document.
+    // Each render gets a genuinely new element, never a previously used host.
+    const host = document.createElement('div')
+    parent?.appendChild(host)
     const provider = challenge.type
     const fail = code => {
       if (disposed || failed) return
@@ -87,9 +92,17 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
         host?.replaceChildren()
       })
     }
+    const expired = () => {
+      if (disposed || failed) return
+      if (!delivered && challenge.waiting && widget != null && typeof api.reset === 'function') {
+        try { api.reset(widget); return } catch { /* report failure below */ }
+      }
+      fail()
+    }
     const proof = token => {
       if (disposed || failed) return
       if (typeof token !== 'string' || !token) return fail()
+      delivered = true
       callbacks.current.onProof({ token })
     }
     callbacks.current.onReset()
@@ -102,7 +115,7 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
         theme: mode === 'dark' ? 'dark' : 'light',
         callback: proof,
         'error-callback': fail,
-        'expired-callback': fail
+        'expired-callback': expired
       }
       if (provider === 'turnstile') {
         Object.assign(options, {
@@ -116,25 +129,28 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
       if (provider === 'hcaptcha') {
         Object.assign(options, {
           hl: lang === 'zh' ? 'zh-CN' : 'en',
-          size: (host.parentElement?.clientWidth || 330) < 310 ? 'compact' : 'normal',
+          size: (parent?.parentElement?.clientWidth || 330) < 310 ? 'compact' : 'normal',
           'chalexpired-callback': fail
         })
       }
-      if (provider === 'recaptcha') options.size = (host.parentElement?.clientWidth || 330) < 310 ? 'compact' : 'normal'
+      if (provider === 'recaptcha') {
+        Object.assign(options, {
+          size: (parent?.parentElement?.clientWidth || 330) < 310 ? 'compact' : 'normal',
+          action: 'LOGIN'
+        })
+      }
       setState('ready')
       widget = api.render(host, options)
     }).catch(() => fail())
-    const timer = setTimeout(() => fail(), 120000)
     return () => {
       disposed = true
-      clearTimeout(timer)
       if (widget !== undefined && widget !== null) {
         try {
           if (typeof api.remove === 'function') api.remove(widget)
           else api.reset(widget)
         } catch { /* SDK already disposed. */ }
       }
-      host?.replaceChildren()
+      host.remove()
     }
   }, [challenge, lang, mode])
   return (

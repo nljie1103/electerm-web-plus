@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { captchaParts, answerKey, partComplete } from './captcha-group.jsx'
 
-export default function useCaptchaVerification (challenge, answers, onFailure) {
+export default function useCaptchaVerification (challenge, answers, onFailure, onWaitingExpired) {
   const [progress, setProgress] = useState({ id: null, verified: [], pending: null, failed: false, receipt: null, expires: 0 })
   const active = useRef(null)
   const callbacks = useRef(onFailure)
-  callbacks.current = onFailure
+  callbacks.current = { onFailure, onWaitingExpired }
   const id = challenge?.id
   useEffect(() => {
     const verified = Array.isArray(challenge?.verifiedParts) ? challenge.verifiedParts : []
     const ttl = Math.min(120000, Math.max(0, challenge?.expiresInMs ?? 120000))
     const receipt = typeof challenge?.receipt === 'string' && /^[a-f0-9]{64}$/.test(challenge.receipt) && verified.length === captchaParts(challenge).length ? challenge.receipt : null
-    const instance = { id, verified, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
-    if (id) {
+    const instance = { id, waiting: challenge?.waiting === true, verified, pending: null, failed: false, receipt, expires: id ? Date.now() + ttl : 0, disposed: false }
+    if (id && !challenge?.waiting) {
       instance.timer = setTimeout(() => {
         if (instance.disposed) return
         instance.failed = true
@@ -35,6 +35,8 @@ export default function useCaptchaVerification (challenge, answers, onFailure) {
     const part = captchaParts(challenge).find(part => !instance.verified.includes(answerKey(part)) && (part.type === 'image' ? typeof answers.image === 'string' && answers.image.length > 0 : partComplete(part, answers)))
     if (!part) return
     const key = answerKey(part)
+    const wasWaiting = instance.waiting
+    instance.waiting = false
     instance.pending = key
     setProgress({ ...instance })
     const fail = () => {
@@ -45,7 +47,7 @@ export default function useCaptchaVerification (challenge, answers, onFailure) {
       clearTimeout(instance.timer)
       instance.receipt = null
       setProgress({ ...instance })
-      callbacks.current()
+      callbacks.current.onFailure()
     }
     async function verify () {
       try {
@@ -53,8 +55,13 @@ export default function useCaptchaVerification (challenge, answers, onFailure) {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ captchaId: id, part: key, proof: answers[key] })
+          body: JSON.stringify({ captchaId: id, part: key, proof: answers[key], ...(wasWaiting ? { waiting: true } : {}) })
         })
+        if (response.status === 410 && wasWaiting && !instance.disposed) {
+          fail()
+          callbacks.current.onWaitingExpired?.()
+          return
+        }
         if (!response.ok) throw new Error('CAPTCHA rejected')
         const result = await response.json()
         if (instance.disposed || instance.failed) return

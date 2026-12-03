@@ -51,6 +51,8 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   const active = types.length > 0 || email || totp
   if (active && !env.ENABLE_AUTH) throw new Error('MFA requires ENABLE_AUTH')
   const cloudTypes = new Set(['tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'])
+  const idleCloud = types.length > 0 && types.every(p => cloudTypes.has(p))
+  const idleLifetime = 30 * minute
   const altcha = types.includes('altcha') ? (altchaProvider || createAltcha()) : null
   const tianai = types.includes('tianai') ? (tianaiProvider || createTianai(env)) : null
   const adapters = new Map()
@@ -102,6 +104,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         return res.json({
           ...entry.publicData,
           expiresInMs: entry.expires - now,
+          waiting: entry.idle === true,
           verifiedParts: [...(entry.verified || [])],
           ...(entry.receipt ? { receipt: entry.receipt } : {})
         })
@@ -110,6 +113,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     }
     while (generationBudget.length && generationBudget[0] <= now - minute) generationBudget.shift()
     const recent = requests.get(ip)
+    if (captchas.size + rendering >= maxEntries && generationBudget.length < 60 && (recent?.count || 0) < 8) {
+      for (const [oldId, entry] of captchas) {
+        if (entry.idle && !entry.verifying) {
+          captchas.delete(oldId)
+          break
+        }
+      }
+    }
     if (generationBudget.length >= 60 || recent?.count >= 8 || (!recent && requests.size >= maxEntries) || captchas.size + rendering >= maxEntries || rendering >= 4) {
       return res.set('Retry-After', '60').sendStatus(429)
     }
@@ -141,9 +152,12 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         answers[key] = answer
         parts.push({ ...publicData, id: requirements.length === 1 ? id : id + '-' + key, ...(key !== provider ? { answerKey: key } : {}), ...(provider === 'turnstile' ? { cdata: id } : {}) })
       }
+      if (browserKey && idleCloud) for (const part of parts) part.waiting = true
       const publicData = requirements.length === 1 ? parts[0] : { type: 'multiple', id, challenges: parts }
-      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, expires: Date.now() + 2 * minute })
-      res.json(browserKey ? { ...publicData, expiresInMs: 2 * minute, verifiedParts: [] } : publicData)
+      const idle = !!browserKey && idleCloud
+      const lifetime = idle ? idleLifetime : 2 * minute
+      captchas.set(id, { answers, requirements, ip, origin: req.headers.origin, browserKey, publicData, idle, expires: Date.now() + lifetime })
+      res.json(browserKey ? { ...publicData, expiresInMs: lifetime, verifiedParts: [], ...(idle ? { waiting: true } : {}) } : publicData)
     } catch {
       res.sendStatus(503)
     } finally {
@@ -174,16 +188,27 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     } catch { return false } finally { cloudVerifications-- }
   }
 
-  // Verify each completed widget immediately. The batch remains usable only
-  // until its original deadline, and only a fully verified batch gets a receipt.
+  // Verify completed widgets immediately. Local challenges have their original
+  // deadline; cloud-only waiting descriptors start a two-minute batch on the
+  // first submitted proof. Provider-side token freshness is always checked.
   async function verifyCaptchaPart (req, now) {
     const { captchaId: id, part: key, proof } = req.body || {}
     if (typeof id !== 'string' || typeof key !== 'string') return { status: 400 }
     const entry = captchas.get(id)
-    if (!bound(entry, req, now)) return { status: 401 }
+    if (!bound(entry, req, now)) {
+      if (idleCloud && req.body?.waiting === true && /^[a-f0-9]{64}$/.test(id) &&
+        (!entry || (entry.idle && entry.expires <= now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin))) {
+        return { status: 410 }
+      }
+      return { status: 401 }
+    }
     const part = entry.requirements.find(item => item.key === key)
     if (!part || entry.receipt || entry.verified?.has(key)) return { status: 409 }
     if (entry.verifying) return { status: 409 }
+    if (entry.idle) {
+      entry.idle = false
+      entry.expires = now + 2 * minute
+    }
     entry.verified ??= new Set()
     entry.verifying = true
     const passed = await verifyPart(entry, part, proof, req, id, now)
@@ -213,6 +238,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     // Existing API clients and the isolated management test still submit a
     // complete proof in one request. They undergo the same provider checks.
     captchas.delete(id)
+    if (entry.idle) entry.expires = now + 2 * minute
     const value = req.body?.captchaAnswer
     const required = entry.requirements
     if (required.length > 1 && (!value || typeof value !== 'object' || Array.isArray(value) ||

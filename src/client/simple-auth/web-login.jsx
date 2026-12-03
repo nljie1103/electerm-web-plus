@@ -117,7 +117,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const refreshing = useRef(false)
 
   const t = loginText(lang)
-  const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => {})
+  const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, () => {}, () => refreshCaptcha(true))
   const canRefresh = !captchaLoading && Date.now() >= retryAt && retrySeconds === 0 && (captchaLoadFailed || captchaProgress.failed || !captcha)
   useEffect(() => {
     const tick = () => setRetrySeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))

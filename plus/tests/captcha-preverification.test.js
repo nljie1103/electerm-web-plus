@@ -77,3 +77,53 @@ test('parallel submissions and unrecognized parts cannot issue extra receipts; o
   assert.equal((await mfa.verifyCaptchaPart(body, Date.now())).status, 409)
   assert.equal(await mfa.verifyCaptcha(req({ captchaId: c.id, captchaReceipt: r.receipt }), Date.now() + 120001), false)
 })
+
+test('cloud-only waiting widgets do not consume the two-minute verification window until first proof', async () => {
+  let checked = 0
+  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'recaptcha' }, {
+    cloudProvider: { publicConfig: { sitekey: 'fixture' }, verify: async () => { checked++; return true } }
+  })
+  const originalNow = Date.now
+  const initial = originalNow()
+  let now = initial
+  Date.now = () => now
+  try {
+    let c
+    const generateWaiting = async () => mfa.challenge(req({}), { json: value => { c = value } }, 'fixture-browser')
+    await generateWaiting()
+    assert.equal(c.waiting, true)
+    assert.equal(c.expiresInMs, 1800000)
+    const id = c.id
+    now += 10 * 60_000
+    await generateWaiting()
+    assert.equal(c.id, id)
+    assert.equal(c.waiting, true)
+    assert.equal(checked, 0)
+    const result = await mfa.verifyCaptchaPart(req({ captchaId: id, part: 'recaptcha', proof: { token: 'fixture-token' }, waiting: true }), now)
+    assert.equal(result.status, 200)
+    assert.equal(result.expiresInMs, 120000)
+    assert.match(result.receipt, /^[a-f0-9]{64}$/)
+    assert.equal(checked, 1)
+    assert.equal(await mfa.verifyCaptcha(req({ captchaId: id, captchaReceipt: result.receipt }), now + 120001), false)
+    now = initial + 31 * 60_000
+    assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: id, part: 'recaptcha', proof: { token: 'another-fixture' }, waiting: true }), now)).status, 401)
+    await generateWaiting()
+    assert.notEqual(c.id, id)
+    const idleId = c.id
+    now += 31 * 60_000
+    assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: idleId, part: 'recaptcha', proof: { token: 'expired-wait-fixture' }, waiting: true }), now)).status, 410)
+    assert.equal(checked, 1)
+  } finally { Date.now = originalNow }
+})
+
+test('mixed cloud and local CAPTCHA retains the real local challenge expiry', async () => {
+  const mfa = createLoginMfa({ ENABLE_AUTH: '1', CAPTCHA_TYPE: 'image,recaptcha' }, {
+    characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }),
+    cloudProviders: { recaptcha: { publicConfig: {}, verify: async () => true } }
+  })
+  let c
+  await mfa.challenge(req({}), { json: value => { c = value } }, 'fixture-browser')
+  assert.equal(c.waiting, undefined)
+  assert.equal(c.expiresInMs, 120000)
+  assert.equal((await mfa.verifyCaptchaPart(req({ captchaId: c.id, part: 'image', proof: 'ABCD2' }), Date.now() + 120001)).status, 401)
+})

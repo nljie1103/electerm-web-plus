@@ -31,7 +31,7 @@ export const providerFields = {
   ],
   recaptcha: [
     ['RECAPTCHA_PROJECT_ID', 'Google Cloud project ID', '谷歌云项目 ID', 'Project ID'],
-    ['RECAPTCHA_SITE_KEY', 'Checkbox site key', '复选框站点密钥', 'Site key'],
+    ['RECAPTCHA_SITE_KEY', 'Checkbox key ID', '网站密钥 ID（复选框）', 'Site key'],
     ['RECAPTCHA_API_KEY', 'Google Cloud API key', '谷歌云 API 密钥', 'API key', true],
     ['RECAPTCHA_HOSTNAME', 'Login hostname', '登录域名', 'login.example.com'],
     ['RECAPTCHA_MIN_SCORE', 'Minimum risk score', '最低风险评分', '0.5 (0.1–1.0)']
