@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { algorithmChoices } from '../../src/app/server/ssh2-supported.js'
 import { openNativeProfiles, nativeBookmarkProjection } from '../auth/native-profile.js'
 
 test('native personal settings and data are isolated, durable and deny shared mutations and unrestricted RPC', async t => {
@@ -12,6 +13,13 @@ test('native personal settings and data are isolated, durable and deny shared mu
   const inventory = nativeBookmarkProjection({ bookmarks: [{ id: 'ssh-one', resourceId: 'resource-one', title: 'fixture', host: 'fixture.example.test', port: 22, username: 'fixture', terminal: true, authType: 'password', password: 'fixture-secret' }], groups: [] })
   const other = nativeBookmarkProjection({ bookmarks: [], groups: [] })
   const rpc = (owner, func, args = [], data = inventory) => store.rpc(owner, func, args, data)
+  const choices = await rpc('alice', 'ssh-algorithms')
+  assert.deepEqual(choices, algorithmChoices())
+  for (const key of ['kex', 'serverHostKey', 'cipher', 'hmac', 'compress']) {
+    assert.ok(choices.defaults[key].length)
+    assert.ok(choices.defaults[key].every(name => choices.supported[key].includes(name)))
+  }
+  await assert.rejects(rpc('alice', 'ssh-algorithms', ['unexpected']))
   const init = await rpc('alice', 'loadInitData', [['bookmarks', 'bookmarkGroups', 'terminalThemes', 'quickCommands']])
   assert.equal(init.tables.bookmarks.rows.length, 1)
   assert.equal(JSON.stringify(init).includes('fixture-secret'), false)

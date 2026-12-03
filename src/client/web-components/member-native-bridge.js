@@ -47,7 +47,7 @@ export function installMemberNativeBridge () {
         if (!id) throw new Error('Terminal unavailable')
         return memberRequest('/terminal/resize', { id, cols: message.cols, rows: message.rows })
       }
-      case 'ssh-algorithms': return {}
+      case 'ssh-algorithms': return (await memberRequest('/native/rpc', { func: 'ssh-algorithms', args: [] })).data
       default: throw new Error('Operation not available in native preview')
     }
   }

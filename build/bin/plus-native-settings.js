@@ -6,6 +6,10 @@ import { resolve } from 'node:path'
 
 export function integrateNativeSettings (root) {
   const changes = [
+    ['components/bookmark-form/form-renderer.jsx', [
+      ['    if (res.enableSsh === false && res.enableSftp === false) {', "    if (window.et.memberNativePreview && evt !== 'connect') {\n      return message.warning(window.store.config.language === 'zh_cn' ? '原版书签编辑暂未开放，请在普通用户工作台按授权修改书签。' : 'Native bookmark editing is not enabled yet. Use the member workspace to edit authorized bookmarks.')\n    }\n    if (res.enableSsh === false && res.enableSftp === false) {"],
+      ['      <SubmitButtons', "      {window.et.memberNativePreview && <p className='pd1x'><a href={window.et.url('/member')}>{window.store.config.language === 'zh_cn' ? '书签编辑暂不可用，返回用户工作台修改已授权书签' : 'Native bookmark editing is not yet available. Edit authorized bookmarks in the member workspace.'}</a></p>}\n      <SubmitButtons"]
+    ]],
     ['components/sidebar/left-sidebar-icons.jsx', [
       ['  SettingOutlined,', '  SettingOutlined,\n  SafetyOutlined,\n  TeamOutlined,'],
       ["import { defaultLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'", "import { defaultLeftSideBarIcons } from '../../common/left-sidebar-icon-defs'\nimport { modals } from '../../common/constants'\nimport { securityTab, securityLabel, selectSecurityTab, withSecuritySidebarIcon, accountsTab, accountsLabel, selectAccountsTab } from '../../../simple-auth/security-navigation.js'"],

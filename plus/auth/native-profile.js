@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import defaults from '../../src/app/common/config-default.js'
 import seed from '../../src/app/upgrade/db-defaults.js'
 import * as locales from '@electerm/electerm-locales'
+import { algorithmChoices } from '../../src/app/server/ssh2-supported.js'
 import { listItermThemes } from '../../src/app/lib/iterm-theme.js'
 
 const personal = new Set(['terminalThemes', 'quickCommands', 'terminalCommandHistory', 'triggers', 'history', 'lastStates'])
@@ -106,6 +107,9 @@ export function openNativeProfiles (directory) {
           return true
         })
       }
+      case 'ssh-algorithms':
+        if (args.length) fail()
+        return algorithmChoices()
       case 'listItermThemes': return listItermThemes()
       case 'loadFontList': return ['monospace', 'Maple Mono', 'Fira Code', 'Courier New']
       case 'checkDbUpgrade':

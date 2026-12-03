@@ -61,7 +61,7 @@ test('both navigation routes share a guarded native setting tab', () => {
 test('upstream UI adapter integrates both entries and fails without partial writes on upstream drift', t => {
   const directory = mkdtempSync(join(tmpdir(), 'plus-native-ui-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const files = ['components/sidebar/left-sidebar-icons.jsx', 'components/sidebar/index.jsx', 'components/setting-panel/setting-modal.jsx']
+  const files = ['components/sidebar/left-sidebar-icons.jsx', 'components/sidebar/index.jsx', 'components/setting-panel/setting-modal.jsx', 'components/bookmark-form/form-renderer.jsx']
   for (const file of files) {
     const target = join(directory, file)
     mkdirSync(dirname(target), { recursive: true })
@@ -76,6 +76,7 @@ test('upstream UI adapter integrates both entries and fails without partial writ
   assert.equal(readFileSync(sidebar, 'utf8'), untouched)
   writeFileSync(modal, originalModal)
   integrateNativeSettings(directory)
+  assert.match(readFileSync(join(directory, files[3]), 'utf8'), /memberNativePreview && evt !== 'connect'/)
   assert.match(readFileSync(sidebar, 'utf8'), /withSecuritySidebarIcon\(ids\)/)
   assert.match(readFileSync(modal, 'utf8'), /items\.splice\(2, 0, \{ key: securityTab/)
   assert.match(readFileSync(modal, 'utf8'), /<TabLoginSecurity \/>/)

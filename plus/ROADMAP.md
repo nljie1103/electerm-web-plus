@@ -492,3 +492,14 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   wrong passwords, CAPTCHA/TOTP requirements outside the whitelist,
   IP changes, policy disabling and audit recording. All 260 Node unit tests
   passed; no live user credentials were used.
+
+## v6.0.6-plus.62 — Native SSH algorithm editor compatibility
+
+- Replace the empty member SSH algorithm response with the upstream backend's
+  actual supported/default algorithm sets through authenticated member RPC.
+- Explicitly warn and prevent unsupported native bookmark form mutations and
+  connection tests instead of showing misleading successful saves.
+  Authorized writes remain available in the compatibility workspace.
+- Four focused tests and a production Vite build passed on the development
+  machine; browser acceptance and public deployment were not yet verified
+  when its connector became unavailable.
