@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
-import { Alert, Button, Checkbox, Input, Modal, Select, Space } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, QRCode, Select, Space } from 'antd'
+import { Secret, TOTP } from 'otpauth'
 import { SafetyOutlined } from '@ant-design/icons'
 
 const fields = [
@@ -16,9 +17,18 @@ export default function SecuritySettings () {
   const [open, setOpen] = useState(false)
   const [data, setData] = useState(null)
   const [patch, setPatch] = useState({})
+  const [totpProof, setTotpProof] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
+  const clearDraft = () => { setPatch({}); setTotpProof('') }
+  let enrollmentUri = ''
+  if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
+    try {
+      const secret = Secret.fromBase32(patch.TOTP_SECRET.toUpperCase())
+      if (secret.buffer.byteLength >= 20) enrollmentUri = new TOTP({ issuer: 'Electerm Web Plus', label: 'Administrator', secret, algorithm: 'SHA1', digits: 6, period: 30 }).toString()
+    } catch { /* Incomplete manual secret. */ }
+  }
   const zh = /^zh/i.test(String(window.store?.config?.language || navigator.language))
   const t = (en, cn) => zh ? cn : en
   const url = window.et.url('/api/plus/security-settings')
@@ -48,12 +58,12 @@ export default function SecuritySettings () {
   const show = () => {
     setOpen(true)
     setData(null)
-    setPatch({})
+    clearDraft()
     run(load)
   }
   const close = () => {
     if (pending.current) return
-    setPatch({})
+    clearDraft()
     setData(null)
     setMessage(null)
     setOpen(false)
@@ -72,10 +82,10 @@ export default function SecuritySettings () {
   const write = restore => run(async () => {
     let response
     try {
-      response = await request(restore ? url + '/restore' : url, restore ? 'POST' : 'PUT', restore ? { revision: data.revision } : { revision: data.revision, patch })
+      response = await request(restore ? url + '/restore' : url, restore ? 'POST' : 'PUT', restore ? { revision: data.revision } : { revision: data.revision, patch, ...(totpProof ? { totpProof } : {}) })
     } finally {
       // Sensitive drafts are never persisted, and are cleared after any attempt.
-      setPatch({})
+      clearDraft()
     }
     if (!response.ok) {
       const messages = {
@@ -93,7 +103,7 @@ export default function SecuritySettings () {
   })
   const relogin = () => run(async () => {
     if (!window.confirm(t('Sign out and discard unsaved changes? Open terminal sessions may close.', '退出并丢弃未保存修改？当前终端会话可能关闭。'))) return
-    setPatch({})
+    clearDraft()
     const response = await request(window.et.url('/api/logout'), 'POST', {})
     if (!response.ok) throw new Error('logout')
     window.location.reload()
@@ -111,6 +121,17 @@ export default function SecuritySettings () {
             <>
               <div>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</div>
               {data.restartRequired && <Alert type='info' message={t('Restart required', '等待重启')} />}
+              <Button
+                disabled={busy} onClick={() => {
+                  setTotpProof('')
+                  setPatch(previous => ({ ...previous, ENABLE_TOTP: '1', TOTP_SECRET: new Secret({ size: 20 }).base32 }))
+                }}
+              >{t('Generate authenticator enrollment', '生成身份验证器绑定')}
+              </Button>
+              {enrollmentUri && <QRCode value={enrollmentUri} />}
+              {(Object.hasOwn(patch, 'TOTP_SECRET') || patch.ENABLE_TOTP === '1') && (
+                <Input aria-label='TOTP proof' autoComplete='one-time-code' inputMode='numeric' maxLength={6} value={totpProof} disabled={busy} onChange={e => setTotpProof(e.target.value)} placeholder={t('Current six-digit code from the new authenticator', '新身份验证器的当前六位验证码')} />
+              )}
               {fields.map(([key, kind]) => {
                 const enabled = Object.hasOwn(patch, key)
                 const secret = kind === 'secret'
@@ -132,7 +153,7 @@ export default function SecuritySettings () {
           )}
           <Space wrap>
             <Button onClick={relogin} disabled={busy}>{t('Sign out / sign in again', '退出并重新登录')}</Button>
-            <Button onClick={() => { setPatch({}); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
+            <Button onClick={() => { clearDraft(); run(load) }} disabled={busy}>{t('Reload', '刷新')}</Button>
             <Button type='primary' disabled={busy || !data || !Object.keys(patch).length} onClick={() => write(false)}>{t('Save', '保存')}</Button>
             <Button
               danger disabled={busy || !data?.hasPrevious} onClick={() => {

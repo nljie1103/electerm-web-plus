@@ -104,7 +104,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
         if (restore && !prior) throw Object.assign(new Error('No previous settings'), { code: 'PLUS_NO_PREVIOUS' })
         const next = restore ? decrypt(prior.data) : { ...value, ...patch }
         validate(next)
-        if (validateEffective) validateEffective(Object.freeze(next))
+        if (validateEffective) validateEffective(Object.freeze(next), Object.freeze(value))
         putPrevious.run(revision, encrypt(value))
         put.run(revision + 1, encrypt(next))
         db.exec('COMMIT')

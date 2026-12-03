@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import express from 'express'
+import { TOTP, Secret } from 'otpauth'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -39,10 +40,10 @@ test('management settings require real authentication and redact secrets', async
     const data = await response.json()
     assert.deepEqual(data, { revision: 1, settings: { CAPTCHA_TYPE: 'none' }, configuredSecrets: { SMTP_PASS: true, TENCENT_SECRET_ID: true }, hasPrevious: true, runningRevision: 0, restartRequired: true })
     assert.equal((await fetch(path, { method: 'POST', headers })).status, 404)
-    const put = (revision, patch, origin = base) => fetch(path, {
+    const put = (revision, patch, origin = base, totpProof) => fetch(path, {
       method: 'PUT',
       headers: { ...headers, origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ revision, patch })
+      body: JSON.stringify({ revision, patch, ...(totpProof === undefined ? {} : { totpProof }) })
     })
     const relogin = async () => {
       const response = await fetch(base + '/login', { method: 'POST', headers: { ...headers, origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'fixture' }) })
@@ -77,7 +78,16 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(restored.status, 200)
     assert.deepEqual(await restored.json(), { revision: 3, runningRevision: 0, restartRequired: true })
     assert.equal(store.read().value.CAPTCHA_TYPE, 'none')
+    const secret = new Secret({ size: 20 })
+    const enrollment = { ENABLE_TOTP: '1', TOTP_SECRET: secret.base32 }
+    await relogin()
+    assert.equal((await put(3, enrollment)).status, 400)
+    assert.equal(store.read().revision, 3)
+    await relogin()
+    const proof = new TOTP({ secret, algorithm: 'SHA1', digits: 6, period: 30 }).generate()
+    assert.equal((await put(3, enrollment, base, proof)).status, 200)
+    assert.equal(store.read().revision, 4)
   }
-  assert.throws(() => store.save(3, { SMTP_HOST: 'bad' + String.fromCharCode(10) + 'value' }), /Invalid/)
-  assert.equal(store.save(3, { SMTP_HOST: 'mail.example' }), 4)
+  assert.throws(() => store.save(4, { SMTP_HOST: 'bad' + String.fromCharCode(10) + 'value' }), /Invalid/)
+  assert.equal(store.save(4, { SMTP_HOST: 'mail.example' }), 5)
 })

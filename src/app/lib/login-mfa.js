@@ -12,7 +12,7 @@ function flag (value) {
   if (value === '1' || value === 'true') return true
   throw new Error('MFA flags must be 0, 1, false or true')
 }
-function createTotp (value = '') {
+export function createTotp (value = '') {
   const clean = value.toUpperCase().replace(/=+$/, '')
   if (!/^[A-Z2-7]+$/.test(clean)) throw new Error('TOTP_SECRET must be Base32')
   const secret = Secret.fromBase32(clean)

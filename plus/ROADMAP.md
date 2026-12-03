@@ -170,3 +170,12 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   external services and TOTP enrollment remain unverified; keep host recovery
   access. Focused API/security tests 54/54 and JSX transform/changed-file lint
   passed. Full Vite build and interactive browser validation pending.
+
+- Added OTPAuth QR enrollment in the settings dialog (locally generated
+  160-bit secret, QR rendered locally by Ant Design). Enabling TOTP or
+  replacing an enabled secret via PUT now requires a valid current code for
+  the prospective secret, checked inside the settings transaction. No proof
+  or secret appears in GET. Historical restore and host bootstrap retain
+  their explicit recovery semantics. API tests exercise missing proof and
+  successful enrollment; focused 54/54, JSX transform and lint passed.
+  Browser scan/interaction and recovery codes still need validation/development.

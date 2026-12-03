@@ -1,4 +1,4 @@
-import { createLoginMfa } from '../../src/app/lib/login-mfa.js'
+import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { openSecurityStore } from './store.js'
 
 // Settings are staged for restart; never mutate the running authentication policy.
@@ -21,12 +21,22 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      Object.keys(body).length !== (restore ? 1 : 2) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
+      Object.keys(body).some(key => !(restore ? ['revision'] : ['revision', 'patch', 'totpProof']).includes(key)) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
     let store
     try {
       store = openSecurityStore(directory, {
-        validateEffective: value => {
-          try { createLoginMfa({ ...bootstrapEnv, ...value }) } catch { throw new TypeError('Invalid effective settings') }
+        validateEffective: (value, previous) => {
+          try {
+            const effective = { ...bootstrapEnv, ...value }
+            const before = { ...bootstrapEnv, ...previous }
+            const nextMfa = createLoginMfa(effective)
+            const wasEnabled = ['1', 'true'].includes(before.ENABLE_TOTP)
+            if (!restore && nextMfa.totp && (!wasEnabled || effective.TOTP_SECRET !== before.TOTP_SECRET)) {
+              const code = body.totpProof
+              if (typeof code !== 'string' || code.length !== 6 || /[^0-9]/.test(code) ||
+                createTotp(effective.TOTP_SECRET).validate({ token: code, window: 1 }) === null) throw new Error('TOTP proof required')
+            }
+          } catch { throw new TypeError('Invalid effective settings') }
         }
       })
       const revision = restore ? store.restore(body.revision) : store.save(body.revision, body.patch)
