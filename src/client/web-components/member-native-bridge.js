@@ -119,6 +119,7 @@ export function installMemberNativeBridge () {
           const bytes = Uint8Array.from(atob(result.output), c => c.charCodeAt(0))
           emit('message', new MessageEvent('message', { data: bytes.buffer }))
         }
+        if (result.closed) { socket.close(); return }
         timer = setTimeout(poll, 150)
       } catch { socket.close() }
     }

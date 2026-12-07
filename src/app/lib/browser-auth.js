@@ -243,9 +243,21 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     ws.on('message', () => { session.lastUsed = Date.now() })
   }
 
+  // Widget iframe documents have an opaque origin and cannot rely on
+  // SameSite cookies for their subresources. A scoped asset ticket stays
+  // valid only while its issuing administrator session is valid.
+  function widgetAssetSession (req) {
+    if (!enabled) return () => true
+    const id = sessionId(req)
+    const session = lookup(req, false)
+    if (!session) return () => false
+    return (assetRequest) => sessions.get(id) === session && Date.now() < deadline(session) &&
+      (!session.bypassIp || !assetRequest || ipSource.resolve(assetRequest) === session.bypassIp)
+  }
+
   function ipWhitelistStatus (req) {
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

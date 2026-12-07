@@ -72,9 +72,8 @@ export async function createApp () {
     return (isMemberUpload ? parseMemberUpload : (isCaptchaSubmission || isMemberCaptcha) ? parseCaptchaJson : parseJson)(req, res, next)
   })
 
-  app.use(morgan(
-    ':method :url :status :res[content-length] - :response-time ms'
-  ))
+  morgan.token('safe-url', req => String(req.originalUrl || req.url).replace(/(\/api\/widget-ui\/[^/]+\/)[a-f0-9]{64}(?=\/)/g, '$1[redacted]'))
+  app.use(morgan(':method :safe-url :status :res[content-length] - :response-time ms'))
   app.set('view engine', 'pug')
   // Register the engine explicitly. Without this Express lazily `require('pug')`
   // at render time, which a bundler cannot see — the string is only produced at

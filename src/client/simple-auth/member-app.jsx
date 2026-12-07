@@ -251,6 +251,7 @@ function MemberTerminal ({ bookmark, onEnd, mode }) {
         const result = await request('/terminal/poll', { id: handle })
         if (disposed || !handle) return
         if (result.output) term?.write(fromBase64(result.output))
+        if (result.closed) { stop(); return }
         polling = setTimeout(poll, 180)
       } catch (err) { stop(err) }
     }
@@ -332,7 +333,7 @@ function MemberBookmarkEditor ({ target, close, refresh }) {
     try {
       const body = { connection: value, ...(create ? {} : { bookmarkId: target.id, resourceId: target.resourceId }) }
       const result = await request('/bookmarks/' + (create ? 'create' : 'update'), body)
-      if (result.needsReauthorization) window.alert(t('Saved. Ask the administrator to reauthorize the changed bookmark.', '已保存。请管理员重新授权该书签。'))
+      if (result.needsReauthorization) window.alert(t('Saved. Other affected users or your account may need administrator reauthorization.', '已保存。受影响的其他用户或当前账户需要管理员重新授权。') + ' (' + (result.otherGrantsRevoked || 0) + ')')
       close()
       await refresh()
     } catch (err) { setError(err.message) } finally { setBusy(false); submitting.current = false }
@@ -385,7 +386,7 @@ function Workspace ({ data, refresh, logout }) {
     <main className='member-workspace'>
       <header className='member-topbar'>
         <div className='member-brand'>electerm<span>web</span></div>
-        <Space wrap><Tag>{data.username}</Tag><Button href={window.et.url('/member/native')}>{t('Native Electerm preview', '原版工作台预览')}</Button><Button onClick={refresh}>{t('Refresh', '刷新')}</Button><Button onClick={logout}>{t('Sign out', '退出登录')}</Button></Space>
+        <Space wrap><Tag>{data.username}</Tag><Button href={window.et.url('/member/native')}>{t('Native Electerm preview', '原版工作台预览')}</Button><Button onClick={async () => { if (!window.confirm(t('Reset your native preferences?', '重置你自己的原版界面设置？'))) return; try { await request('/native/rpc', { func: 'resetUserConfig', args: [] }); window.alert(t('Preferences reset.', '设置已重置。')) } catch (err) { window.alert(err.message) } }}>{t('Reset preferences', '重置原版设置')}</Button><Button onClick={refresh}>{t('Refresh', '刷新')}</Button><Button onClick={logout}>{t('Sign out', '退出登录')}</Button></Space>
       </header>
       <div className='member-main'>
         <aside className='member-sidebar'>
@@ -411,7 +412,7 @@ function Workspace ({ data, refresh, logout }) {
                         size='small' danger onClick={async () => {
                           if (!window.confirm(t('Delete this original shared bookmark for everyone?', '确认删除所有用户共享的原版书签？'))) return
                           setEditError('')
-                          try { await request('/bookmarks/delete', { bookmarkId: row.id, resourceId: row.resourceId }); await refresh() } catch (err) { setEditError(err.message) }
+                          try { const result = await request('/bookmarks/delete', { bookmarkId: row.id, resourceId: row.resourceId }); if (result.otherGrantsRevoked) window.alert(t('Other affected accounts: ', '受影响的其他账户数：') + result.otherGrantsRevoked); await refresh() } catch (err) { setEditError(err.message) }
                         }}
                       >{t('Delete', '删除')}
                       </Button>

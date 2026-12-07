@@ -24,8 +24,9 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)
 const exact = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v, key))
 const getCookie = (req, name) => (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(name + '='))?.slice(name.length + 1)
 
-export function mountMemberRuntime (app, auth, directory, accountStore, dbAction, env, basePath = '', { runtimeFactory = createRestrictedSsh, mfaOptions, bookmarkWrite, bookmarkWriteAvailable = async () => !!bookmarkWrite } = {}) {
+export function mountMemberRuntime (app, auth, directory, accountStore, dbAction, env, basePath = '', { runtimeFactory = createRestrictedSsh, mfaOptions, bookmarkWrite, bookmarkWriteAvailable = async () => !!bookmarkWrite, terminalLeaseMs = 120000 } = {}) {
   if (!directory || !accountStore) return null
+  if (!Number.isInteger(terminalLeaseMs) || terminalLeaseMs < 100 || terminalLeaseMs > 600000) throw new TypeError('Invalid terminal lease')
   const modeFile = resolve(directory, 'member-mode.json')
   let enabled = false
   if (existsSync(modeFile)) {
@@ -75,6 +76,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     pending.clear()
     enrollments.clear()
     if (opening) opening.then(({ sessions, runtime }) => { sessions.revokeAll(); runtime.closeAll() }).catch(() => {})
+    for (const entry of terminals.values()) { clearTimeout(entry.drainTimer); clearTimeout(entry.leaseTimer) }
     terminals.clear()
   }
   function persistMode (value) {
@@ -286,13 +288,37 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     const entry = terminals.get(body?.id)
     return entry?.sid === sid ? entry : null
   }
-  app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin }) => {
+  app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin, principal, policy }) => {
     if (!(exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows']) || (exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows', 'mode']) && ['auto', 'ssh', 'sftp'].includes(req.body.mode)))) return res.sendStatus(400)
-    if (terminals.size >= 64 || [...terminals.values()].filter(t => t.sid === sid).length >= 4) return res.sendStatus(429)
+    if (terminals.size >= 64 || [...terminals.values()].filter(t => t.sid === sid || t.owner === principal.id).length >= 4) return res.sendStatus(429)
     const id = token()
-    const entry = { sid, buffer: [], bytes: 0, runtimeId: null, closed: false }
+    const entry = { sid, owner: principal.id, bookmarkId: req.body.bookmarkId, resourceId: req.body.resourceId, revision: policy.read().revision, buffer: [], bytes: 0, runtimeId: null, closed: false }
     terminals.set(id, entry)
-    const close = () => { entry.closed = true; terminals.delete(id) }
+    const close = (graceful = false) => {
+      clearTimeout(entry.leaseTimer)
+      entry.closed = true
+      clearTimeout(entry.drainTimer)
+      if (graceful && terminals.get(id) === entry) {
+        entry.draining = true
+        entry.drainTimer = setTimeout(() => terminals.delete(id), 10000).unref()
+      } else {
+        entry.draining = false
+        terminals.delete(id)
+      }
+    }
+    entry.renew = () => {
+      clearTimeout(entry.leaseTimer)
+      if (entry.closed) return
+      entry.leaseTimer = setTimeout(() => {
+        close()
+        if (entry.runtimeId) runtime.disconnect(sid, origin, entry.runtimeId)
+      }, terminalLeaseMs).unref()
+    }
+    res.once('close', () => {
+      if (res.writableEnded) return
+      close()
+      if (entry.runtimeId) runtime.disconnect(sid, origin, entry.runtimeId)
+    })
     try {
       entry.runtimeId = await runtime.open({
         ...req.body,
@@ -308,16 +334,37 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
         },
         onClose: close
       })
-      if (entry.closed || !enabled) { runtime.disconnect(sid, origin, entry.runtimeId); return res.sendStatus(409) }
+      if ((entry.closed && !entry.draining) || !enabled || terminals.get(id) !== entry) { runtime.disconnect(sid, origin, entry.runtimeId); close(); return res.sendStatus(409) }
+      entry.renew()
       res.json({ id })
     } catch { close(); res.status(403).json({ error: 'ssh-denied-or-host-untrusted' }) }
   }))
-  app.post(path + '/terminal/poll', authorized(async (req, res, { runtime, sid, origin }) => {
+  app.post(path + '/terminal/poll', authorized(async (req, res, { runtime, sid, origin, policy, sessions, catalog }) => {
     const entry = getTerminal(req.body, sid)
-    if (!entry || !await runtime.active(sid, origin, entry.runtimeId)) return res.sendStatus(404)
+    if (!entry) return res.sendStatus(404)
+    const active = !entry.closed && await runtime.active(sid, origin, entry.runtimeId)
+    if (!active) {
+      if (!entry.draining || policy.read().revision !== entry.revision ||
+        !await sessions.allowed(sid, origin, 'resource:view', entry.resourceId, false) ||
+        !await sessions.allowed(sid, origin, 'terminal:input', entry.resourceId, false) ||
+        !await sessions.allowed(sid, origin, 'resource:connect', entry.resourceId, false) ||
+        !(await catalog()).bookmarks.some(row => row.id === entry.bookmarkId && row.resourceId === entry.resourceId) ||
+        policy.read().revision !== entry.revision || !sessions.principal(sid, origin, false) ||
+        terminals.get(req.body.id) !== entry) {
+        clearTimeout(entry.drainTimer)
+        terminals.delete(req.body.id)
+        return res.sendStatus(404)
+      }
+    }
+    if (active) entry.renew()
     const output = Buffer.concat(entry.buffer).toString('base64')
     entry.buffer = []
     entry.bytes = 0
+    if (entry.draining) {
+      clearTimeout(entry.drainTimer)
+      terminals.delete(req.body.id)
+      return res.json({ output, closed: true })
+    }
     res.json({ output })
   }, false))
   app.post(path + '/terminal/input', authorized(async (req, res, { runtime, sid, origin }) => {
@@ -332,7 +379,9 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   }))
   app.post(path + '/terminal/close', authorized((req, res, { runtime, sid, origin }) => {
     const entry = getTerminal(req.body, sid)
-    if (!entry || !runtime.disconnect(sid, origin, entry.runtimeId)) return res.sendStatus(404)
+    if (!entry || (!entry.draining && !runtime.disconnect(sid, origin, entry.runtimeId))) return res.sendStatus(404)
+    clearTimeout(entry.drainTimer)
+    clearTimeout(entry.leaseTimer)
     terminals.delete(req.body.id)
     res.sendStatus(204)
   }))
@@ -342,6 +391,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       const keys = operation === 'upload' ? ['id', 'path', 'data'] : ['id', 'path']
       if (!entry || !exact(req.body, keys)) return res.sendStatus(400)
       try {
+        entry.renew()
         const result = await runtime.fileOperation(sid, origin, entry.runtimeId, 'sftp:' + operation, req.body.path, req.body.data)
         res.json(result)
       } catch { res.status(403).json({ error: 'sftp-denied-or-failed' }) }

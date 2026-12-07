@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { bookmarkResourceId } from './bookmark-management.js'
 import { versionBookmarkWrite } from './bookmark-revision.js'
+import { storedBookmarkPassword } from './stored-password.js'
 import { bookmarkRoles, createBookmarkScope } from './bookmark-roles.js'
 
 const exact = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
@@ -20,7 +21,7 @@ export function makeMemberBookmark (input, previous) {
   const existingAuth = previous?.authType || (previous?.privateKey && !previous?.password ? 'privateKey' : 'password')
   const preserve = sameEndpoint && existingAuth === authType && !password && !privateKey && !passphrase
   if ((authType === 'password' && (privateKey || passphrase)) || (authType === 'privateKey' && password)) throw new TypeError('Invalid credential type')
-  const credential = preserve ? previous[authType] : input[authType]
+  const credential = preserve ? (authType === 'password' ? storedBookmarkPassword(previous) : previous[authType]) : input[authType]
   if (!text(credential, 65536) || !credential) throw new TypeError('Provide credentials for the selected endpoint')
   const value = {
     // Preserve original settings only for an unchanged, supported endpoint.
@@ -38,7 +39,9 @@ export function makeMemberBookmark (input, previous) {
     useSshAgent: false,
     agentForward: false,
     x11: false,
-    enableSsh: true,
+    enableSsh: previous ? previous.enableSsh !== false : true,
+    enableSftp: previous ? previous.enableSftp !== false : true,
+    passwordEncrypted: false,
     term: previous?.term || 'xterm-256color'
   }
   return versionBookmarkWrite('bookmarks', 'insert', [value], true)[0]
@@ -70,6 +73,7 @@ export function createMemberBookmarkEditor (dbAction, bookmarkWrite, grantKey) {
       await bookmarkWrite(id, previous, next, guard, creating ? { id: 'plus-member-' + principal.id, title: 'User · ' + accounts.get(principal.id).name } : undefined)
       // The fresh version has no inherited grants. On a concurrent policy
       // update, fail closed (admin must reauthorize the new version).
+      const otherGrantsRevoked = creating ? 0 : new Set(snap.value.grants.filter(g => g.resourceId === body.resourceId && g.kind === 'user' && g.id !== principal.id).map(g => g.id)).size
       const grants = snap.value.grants.filter(g => creating || g.resourceId !== body.resourceId)
       if (next) {
         const resourceId = bookmarkResourceId(next, grantKey)
@@ -78,9 +82,9 @@ export function createMemberBookmarkEditor (dbAction, bookmarkWrite, grantKey) {
       }
       try {
         await policy.replace(revision, { memberships: snap.value.memberships, grants })
-        return { ok: true, needsReauthorization: false }
+        return { ok: true, needsReauthorization: otherGrantsRevoked > 0, editorGrantMigrated: !!next, otherGrantsRevoked }
       } catch {
-        return { ok: true, needsReauthorization: true }
+        return { ok: true, needsReauthorization: true, editorGrantMigrated: false, otherGrantsRevoked }
       }
     } finally { writing = false }
   }

@@ -30,7 +30,7 @@ test('delegated bookmark mutations use atomic native SQLite writes, exact ACLs a
   t.after(() => { sessions.revokeAll(); policy.close(); accounts.close(); rmSync(directory, { recursive: true, force: true }) })
   await assert.rejects(editor('create', { connection }, a), /denied/)
   await policy.replace(0, { memberships: [], grants: [{ kind: 'user', id: alice.id, resourceId: createBookmarkScope, action: 'resource:create' }] })
-  assert.deepEqual(await editor('create', { connection }, a), { ok: true, needsReauthorization: false })
+  assert.deepEqual(await editor('create', { connection }, a), { ok: true, needsReauthorization: false, editorGrantMigrated: true, otherGrantsRevoked: 0 })
   const original = (await dbAction('bookmarks', 'find', {}))[0]
   const resourceId = bookmarkResourceId(original, grantKey)
   assert.equal(original.password, connection.password)
@@ -45,7 +45,7 @@ test('delegated bookmark mutations use atomic native SQLite writes, exact ACLs a
   const snap = policy.read()
   await policy.replace(snap.revision, { ...snap.value, grants: [...snap.value.grants, ...bookmarkRoles.connect.map(action => ({ kind: 'user', id: bob.id, resourceId, action }))] })
   assert.equal(await policy.canAccess(bob, 'resource:connect', resourceId), true)
-  assert.deepEqual(await editor('update', body, a), { ok: true, needsReauthorization: false })
+  assert.deepEqual(await editor('update', body, a), { ok: true, needsReauthorization: true, editorGrantMigrated: true, otherGrantsRevoked: 1 })
   const changed = await dbAction('bookmarks', 'findOne', { _id: original._id })
   assert.equal(changed.title, 'Renamed')
   assert.equal(changed.password, connection.password)
@@ -60,4 +60,19 @@ test('delegated bookmark mutations use atomic native SQLite writes, exact ACLs a
   assert.equal(await dbAction('bookmarks', 'findOne', { _id: original._id }), null)
   assert.deepEqual((await dbAction('bookmarkGroups', 'find', {}))[0].bookmarkIds, [])
   assert.equal(await policy.canAccess(alice, 'resource:delete', newId), false)
+})
+
+test('member edits preserve both administrator protocol switches and normalize legacy passwords', () => {
+  for (const enableSsh of [true, false]) for (const enableSftp of [true, false]) {
+    const previous = { ...connection, _id: 'fixture', enableSsh, enableSftp }
+    for (const body of [{ ...connection, title: 'Renamed', password: '' }, { ...connection, host: 'new.example.test' }, { ...connection, authType: 'privateKey', password: '', privateKey: 'fixture-key' }]) {
+      const result = makeMemberBookmark(body, previous)
+      assert.equal(result.enableSsh, enableSsh)
+      assert.equal(result.enableSftp, enableSftp)
+    }
+  }
+  const encoded = connection.password.split('').map((c, i) => String.fromCharCode((c.charCodeAt(0) + i + 1) % 65536)).join('')
+  const result = makeMemberBookmark({ ...connection, password: '' }, { ...connection, password: encoded, passwordEncrypted: true })
+  assert.equal(result.password, connection.password)
+  assert.equal(result.passwordEncrypted, false)
 })

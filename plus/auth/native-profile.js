@@ -16,7 +16,23 @@ const object = value => value && typeof value === 'object' && !Array.isArray(val
 const dataId = id => id === 'lastDataUpdateTime' || (typeof id === 'string' && id.endsWith(':order') && personal.has(id.slice(0, -6)))
 const prefs = new Set([...Object.keys(defaults), 'language', 'theme', 'shortcuts', 'hotkeys'])
 const forced = { initDefaultTabOnStart: false, restoreSessionOnStart: false, restoreTerminalSessionOnReload: false, onStartSessions: [], enableGlobalProxy: false, saveTerminalLogToFile: false, checkUpdateOnStart: false, autoReconnectTerminal: false, syncSetting: { autoSync: false }, leftSideBarIcons: ['bookmarks', 'terminalThemes', 'setting'], host: '127.0.0.1', useSystemTitleBar: true }
-const clean = input => Object.fromEntries(Object.entries(input || {}).filter(([key]) => prefs.has(key) && !Object.hasOwn(forced, key)))
+const bounds = { fontSize: [6, 72], zoom: [0.25, 4], opacity: [0, 1], scrollback: [0, 100000], terminalBackgroundFilterOpacity: [0, 1], terminalBackgroundFilterBlur: [0, 100], terminalBackgroundFilterBrightness: [0, 4], terminalBackgroundFilterGrayscale: [0, 1], terminalBackgroundFilterContrast: [0, 4], keepaliveInterval: [0, 3600000], keepaliveCountMax: [0, 1000], terminalTimeout: [0, 3600000], sshReadyTimeout: [0, 3600000] }
+const enums = { cursorStyle: ['block', 'underline', 'bar'], rendererType: ['dom', 'canvas', 'webgl'], rightClickBehavior: ['context', 'paste', 'passthrough'], terminalType: defaults.terminalTypes }
+const safeString = value => typeof value === 'string' && value.length <= 4096 && !value.includes(String.fromCharCode(0))
+function validPreference (key, value, themeExists) {
+  if (key === 'language') return typeof value === 'string' && Object.hasOwn(locales, value) && value !== 'default'
+  if (key === 'theme') return validId(value) && themeExists(value)
+  if (key === 'shortcuts' || key === 'hotkeys') return object(value) && Object.keys(value).length <= 256 && Object.entries(value).every(([k, v]) => validId(k) && safeString(v))
+  if (Object.hasOwn(bounds, key)) return typeof value === 'number' && Number.isFinite(value) && value >= bounds[key][0] && value <= bounds[key][1]
+  if (Object.hasOwn(enums, key)) return enums[key].includes(value)
+  const exemplar = defaults[key]
+  if (Array.isArray(exemplar)) return Array.isArray(value) && value.length <= 256 && value.every(safeString)
+  if (typeof exemplar === 'string') return safeString(value)
+  if (typeof exemplar === 'boolean') return typeof value === 'boolean'
+  if (typeof exemplar === 'number') return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 3600000
+  return false
+}
+const clean = (input, themeExists) => Object.fromEntries(Object.entries(input || {}).filter(([key, value]) => prefs.has(key) && !Object.hasOwn(forced, key) && validPreference(key, value, themeExists)))
 const fail = () => { throw new Error('Member native operation unavailable') }
 
 export function openNativeProfiles (directory) {
@@ -59,12 +75,12 @@ export function openNativeProfiles (directory) {
   }
   function config (owner) {
     ready(owner)
-    return { ...defaults, ...clean(row(owner, 'config', 'preferences')?.value), ...forced }
+    return { ...defaults, ...clean(row(owner, 'config', 'preferences')?.value, id => !!get.get(owner, 'terminalThemes', id)), ...forced }
   }
   function saveConfig (owner, value) {
     if (!object(value)) fail()
     ready(owner)
-    transaction(owner, () => write(owner, 'config', { _id: 'preferences', value: clean(value) }))
+    transaction(owner, () => write(owner, 'config', { _id: 'preferences', value: clean(value, id => !!get.get(owner, 'terminalThemes', id)) }))
     return true
   }
   async function rpc (owner, func, args, inventory) {
@@ -82,6 +98,10 @@ export function openNativeProfiles (directory) {
     switch (func) {
       case 'init': return { config: config(owner), isPortable: true, installSrc: '', langs: Object.keys(locales).filter(id => id !== 'default').map(id => ({ id, ...locales[id] })), langMap: locales }
       case 'saveUserConfig': return saveConfig(owner, args[0])
+      case 'resetUserConfig':
+        if (args.length) fail()
+        transaction(owner, () => del.run(owner, 'config', 'preferences'))
+        return true
       case 'loadInitData': {
         const names = args[0]
         if (!Array.isArray(names) || names.length > 30 || names.some(n => !validId(n))) fail()

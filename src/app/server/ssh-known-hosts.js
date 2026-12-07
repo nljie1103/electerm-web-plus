@@ -27,9 +27,7 @@ function getKnownHostsPath () {
 function getKnownHostCandidates (host, port) {
   const normalizedHost = normalizeHost(host)
   const normalizedPort = Number(port) || 22
-  const candidates = new Set([normalizedHost])
-  candidates.add(`[${normalizedHost}]:${normalizedPort}`)
-  return [...candidates].filter(Boolean)
+  return normalizedHost ? [normalizedPort === 22 ? normalizedHost : `[${normalizedHost}]:${normalizedPort}`] : []
 }
 
 function escapeRegExp (value) {
@@ -37,10 +35,8 @@ function escapeRegExp (value) {
 }
 
 function wildcardToRegExp (value) {
-  const pattern = escapeRegExp(value)
-    .replace(/\\\*/g, '.*')
-    .replace(/\\\?/g, '.')
-  return new RegExp(`^${pattern}$`)
+  const pattern = [...value].map(char => char === '*' ? '.*' : char === '?' ? '.' : escapeRegExp(char)).join('')
+  return new RegExp(`^${pattern}$`, 'i')
 }
 
 function matchesHashedHost (entry, candidate) {
@@ -75,7 +71,7 @@ function matchesHostToken (token, candidates) {
     if (matcher) {
       return matcher.test(candidate)
     }
-    return token === candidate
+    return token.toLowerCase() === candidate.toLowerCase()
   })
 }
 
@@ -176,15 +172,10 @@ async function checkKnownHosts (options) {
   const sameTypeEntries = matchingEntries
     .filter(entry => entry.marker !== '@cert-authority')
     .filter(entry => entry.keyType === meta.keyType)
-  const exactMatch = sameTypeEntries.find(entry => entry.keyData === meta.keyData)
+  const revoked = sameTypeEntries.some(entry => entry.marker === '@revoked' && entry.keyData === meta.keyData)
+  if (revoked) return { status: 'revoked', meta, knownHostsPath }
+  const exactMatch = sameTypeEntries.find(entry => !entry.marker && entry.keyData === meta.keyData)
   if (exactMatch) {
-    if (exactMatch.marker === '@revoked') {
-      return {
-        status: 'revoked',
-        meta,
-        knownHostsPath
-      }
-    }
     return {
       status: 'match',
       meta,

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import ssh2 from '@electerm/ssh2'
 import { checkKnownHosts, normalizeHost } from '../../src/app/server/ssh-known-hosts.js'
+import { storedBookmarkPassword } from './stored-password.js'
 import { bookmarkResourceId } from './bookmark-management.js'
 
 const { Client } = ssh2
@@ -23,7 +24,8 @@ function connectionOptions (row) {
   const port = row.port === undefined || row.port === '' ? 22 : Number(row.port)
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !bytes(row.username, 256) || !row.username.trim()) throw new Error('Invalid SSH endpoint')
   const options = { host, port, username: row.username, readyTimeout: 15000, keepaliveInterval: 15000, keepaliveCountMax: 2 }
-  if (row.authType !== 'privateKey' && bytes(row.password, 65536) && row.password) options.password = row.password
+  const password = storedBookmarkPassword(row)
+  if (row.authType !== 'privateKey' && bytes(password, 65536) && password) options.password = password
   if (row.authType !== 'password' && bytes(row.privateKey, 65536) && row.privateKey) {
     options.privateKey = row.privateKey
     if (row.passphrase !== undefined && row.passphrase !== '') {
@@ -35,8 +37,8 @@ function connectionOptions (row) {
   return options
 }
 
-export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, knownHostsPath, createClient = () => new Client(), maxConnections = 64, pollMs = 1000 } = {}) {
-  if (typeof dbAction !== 'function' || !Buffer.isBuffer(grantKey) || grantKey.length !== 32 || typeof sessions?.attach !== 'function' || typeof policy?.read !== 'function' || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 || !Number.isInteger(pollMs) || pollMs < 50 || pollMs > 5000) throw new TypeError('Restricted SSH dependencies required')
+export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, knownHostsPath, createClient = () => new Client(), maxConnections = 64, pollMs = 1000, openTimeoutMs = 20000 } = {}) {
+  if (typeof dbAction !== 'function' || !Buffer.isBuffer(grantKey) || grantKey.length !== 32 || typeof sessions?.attach !== 'function' || typeof policy?.read !== 'function' || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 || !Number.isInteger(pollMs) || pollMs < 50 || pollMs > 5000 || !Number.isInteger(openTimeoutMs) || openTimeoutMs < 50 || openTimeoutMs > 60000) throw new TypeError('Restricted SSH dependencies required')
   const handles = new Map()
   async function currentBookmark (bookmarkId, resourceId) {
     const row = await dbAction('bookmarks', 'findOne', { _id: bookmarkId })
@@ -49,16 +51,18 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     if (!await sessions.authorizeHandle(entry.sessionId, entry.origin, entry.id, entry.terminalEnabled ? 'terminal:input' : 'sftp:list', touch)) return false
     return !entry.closed && handles.get(entry.id) === entry && policy.read().revision === entry.revision
   }
-  function close (entry) {
+  function close (entry, graceful = false) {
     if (entry.closed) return
     entry.closed = true
+    entry.graceful = graceful
     handles.delete(entry.id)
     clearInterval(entry.timer)
+    clearTimeout(entry.openTimer)
     entry.rejectOpen?.(new Error('SSH connection closed'))
     try { entry.stream?.destroy() } catch { /* transport cleanup */ }
     try { entry.client?.destroy() } catch { /* transport cleanup */ }
     sessions.detach(entry.sessionId, entry.origin, entry.id)
-    try { entry.onClose() } catch { /* notification is not the boundary */ }
+    try { entry.onClose(graceful) } catch { /* notification is not the boundary */ }
   }
   async function checked (entry, touch = false) {
     try {
@@ -94,6 +98,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
       }, pollMs).unref()
       await new Promise((resolve, reject) => {
         entry.rejectOpen = reject
+        entry.openTimer = setTimeout(() => { reject(new Error('SSH setup timed out')); close(entry) }, openTimeoutMs).unref()
         client.on('error', () => { reject(new Error('SSH connection failed')); close(entry) })
         client.once('close', () => { reject(new Error('SSH connection closed')); close(entry) })
         client.once('ready', async () => {
@@ -107,7 +112,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
             }
             entry.stream = stream
             stream.on('error', () => close(entry))
-            stream.on('close', () => close(entry))
+            stream.on('close', () => close(entry, !entry.rejectOpen))
             stream.on('data', chunk => {
               if (entry.closed) return
               try { onData(Buffer.from(chunk)) } catch { close(entry) }
@@ -129,7 +134,13 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
           }
         })
       })
-      if (!await checked(entry)) throw new Error('SSH authorization changed')
+      clearTimeout(entry.openTimer)
+      if (!await checked(entry)) {
+        if (!entry.graceful || policy.read().revision !== revision ||
+          !await sessions.allowed(sessionId, origin, 'resource:connect', resourceId, false) ||
+          !await sessions.allowed(sessionId, origin, 'terminal:input', resourceId, false) ||
+          !await currentBookmark(bookmarkId, resourceId) || policy.read().revision !== revision) throw new Error('SSH authorization changed')
+      }
       return id
     } catch {
       close(entry)

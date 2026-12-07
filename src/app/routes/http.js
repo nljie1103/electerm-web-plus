@@ -20,10 +20,10 @@ export function httpRoutes (app, auth) {
   app.get('/api/get-constants', auth.requireSession, getConstants)
   fileTransferRoutes(app, auth.requireSession)
   // downloaded bookmark icons, `<data dir>/icons`; an <img> is the client, so
-  // no token — see the notes in the file
-  iconRoutes(app)
-  // a widget's own <iframe> document and its assets; no token, see the file
-  widgetUIRoutes(app)
+  // authorized via the administrator's same-origin cookie
+  iconRoutes(app, auth.requireSession)
+  // a widget's own <iframe> document and session-scoped asset tickets
+  widgetUIRoutes(app, auth)
   mountWidgetAssets(app, auth.requireSession)
   if (isDev) {
     app.use(express.static(

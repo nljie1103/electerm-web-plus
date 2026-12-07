@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync } from 'node:crypto'
+import { writeFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { once } from 'node:events'
+import ssh2 from '@electerm/ssh2'
+const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_CORE_PATH).href : 'playwright-core')
+// This smoke test must use explicitly isolated data and trust paths.
+if (!process.env.AUDIT_FIXTURE_DIR || process.env.DB_PATH !== join(process.env.AUDIT_FIXTURE_DIR, 'db') || process.env.PLUS_SECURITY_DIR !== join(process.env.AUDIT_FIXTURE_DIR, 'security') || process.env.PLUS_KNOWN_HOSTS_PATH !== join(process.env.AUDIT_FIXTURE_DIR, 'known_hosts') || process.env.HOST !== '127.0.0.1') throw new Error('Isolated fixture directory required')
+const privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs1',format:'pem'})
+const parsed=ssh2.utils.parseKey(privateKey)
+let shellCount=0, shellInput=[]
+const peers=new Set()
+const ssh=new ssh2.Server({hostKeys:[privateKey]},client=>{
+ peers.add(client); client.on('close',()=>peers.delete(client)).on('error',()=>{})
+ client.on('authentication',c=>c.method==='password'&&c.username==='fixture'&&c.password==='fixture-ssh-password'?c.accept():c.reject())
+ client.on('ready',()=>client.on('session',accept=>{
+   const session=accept(); session.on('pty',accept=>accept())
+   session.on('shell',accept=>{shellCount++;const stream=accept(); stream.write('AUDIT_FIXTURE_READY\r\n');stream.on('data',data=>{shellInput.push(data.toString());if(data.toString().includes('fixture-exit')) { stream.write('FIXTURE_FINAL_OUTPUT');stream.exit(0);stream.end() } else stream.write(data)})})
+ }))
+})
+await new Promise(r=>ssh.listen(0,'127.0.0.1',r))
+const sshPort=ssh.address().port
+writeFileSync(process.env.PLUS_KNOWN_HOSTS_PATH,'[127.0.0.1]:'+sshPort+' '+parsed.type+' '+parsed.getPublicSSH().toString('base64')+'\n',{mode:0o600})
+const {dbAction}=await import('../../src/app/db/index.js')
+for (const id of ['fixture-view','fixture-ssh']) await dbAction('bookmarks','insert',{_id:id,type:'ssh',title:id,host:'127.0.0.1',port:sshPort,username:'fixture',password:'fixture-ssh-password'.split('').map((c,i)=>String.fromCharCode((c.charCodeAt(0)+i+1)%65536)).join(''),passwordEncrypted:true,authType:'password',enableSsh:true,enableSftp:false})
+await dbAction('bookmarkGroups','insert',{_id:'default',title:'Audit group',bookmarkIds:['fixture-view','fixture-ssh'],bookmarkGroupIds:[]})
+const {createApp}=await import('../../src/app/server/server.js')
+const app=await createApp()
+const server=app.listen(0,'127.0.0.1')
+await once(server,'listening')
+const origin='http://127.0.0.1:'+server.address().port
+const base=origin+(process.env.BASE_PATH || '')
+const headers={origin}
+let browser
+try{
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : {}),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']})
+ const admin=await browser.newContext()
+ const api=admin.request
+ assert.equal((await api.post(base+'/api/login',{headers,data:{password:process.env.SERVER_PASS}})).status(),200)
+ // Verify admin-only, widget-scoped resource access (including relative assets).
+ const folder=join(process.env.DB_PATH,'widgets','fixture-widget')
+ mkdirSync(folder,{recursive:true})
+ writeFileSync(join(folder,'index.html'),'<html><head></head><body><script src="child.js"></script></body></html>')
+ writeFileSync(join(folder,'child.js'),'document.body.dataset.loaded="yes"')
+ writeFileSync(join(folder,'private.json'),'{"fixture":"private"}')
+ const ticketPath=base+'/api/widget-ui-ticket/fixture-widget'
+ const ticketResponse=await api.post(ticketPath,{headers})
+ assert.equal(ticketResponse.status(),200)
+ const {path:widgetPath}=await ticketResponse.json()
+ const unauth=await browser.newContext()
+ assert.equal((await unauth.request.get(base+'/api/widget-ui/fixture-widget/private.json')).status(),404)
+ assert.equal((await unauth.request.post(ticketPath,{headers})).status(),401)
+ assert.equal((await unauth.request.get(origin+widgetPath.replace('fixture-widget','other-widget')+'/private.json')).status(),404)
+ const adminPage=await admin.newPage()
+ await adminPage.goto(origin+widgetPath+'/index.html')
+ await adminPage.waitForSelector('body[data-loaded=yes]')
+ assert.match((await api.get(origin+widgetPath+'/index.html')).headers()['content-security-policy'],/sandbox/)
+ console.log('BROWSER scoped widget asset and subresource PASS')
+ await adminPage.goto(base+'/')
+ await adminPage.waitForFunction(()=>window.store?.configLoaded===true,{},{timeout:15000})
+ await adminPage.evaluate(url=>{const frame=document.createElement('iframe');frame.id='audit-widget';frame.sandbox='allow-scripts';frame.src=url;document.body.append(frame)},origin+widgetPath+'/index.html')
+ await adminPage.frameLocator('#audit-widget').locator('body[data-loaded=yes]').waitFor({timeout:10000})
+ console.log('BROWSER administrator renderer and sandboxed widget iframe PASS')
+ await adminPage.close()
+ const create=async name=>await(await api.post(base+'/api/plus/accounts',{headers,data:{name,password:'fixture-account-password'}})).json()
+ const alice=await create('alice'), bob=await create('bobby')
+ const grant=async(user,id,role)=>{
+   const inv=await(await api.get(base+'/api/plus/bookmarks?userId='+user.id)).json()
+   const row=inv.bookmarks.find(x=>x.id===id)
+   assert.equal((await api.put(base+'/api/plus/bookmarks/access',{headers,data:{revision:inv.revision,userId:user.id,resources:[row.resourceId],role,actions:[]}})).status(),200)
+   return row
+ }
+ const view=await grant(alice,'fixture-view','viewer')
+ const connect=await grant(alice,'fixture-ssh','connect')
+ await grant(bob,'fixture-view','viewer')
+ assert.equal((await api.put(base+'/api/plus/member-mode',{headers,data:{enabled:true}})).status(),200)
+ const page=await browser.newPage({locale:'zh-CN',viewport:{width:1440,height:900}})
+ const errors=[], bad=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ page.on('response',r=>{if(r.status()>=400)bad.push([new URL(r.url()).pathname,r.status()])})
+ await page.goto(base+'/member')
+ await page.locator('input[name=username]').fill('alice')
+ await page.locator('input[name=password]').fill('fixture-account-password')
+ await page.locator('button[type=submit]').click()
+ await page.getByText('已授权书签',{exact:true}).waitFor({timeout:8000})
+ const memberApi=page.request
+ const post=(path,data)=>memberApi.post(base+'/api/plus/member'+path,{headers,data})
+ const status=await(await post('/status',{})).json()
+ assert.equal(status.bookmarks.length,2)
+ assert.equal(JSON.stringify(status).includes('fixture-ssh-password'),false)
+ assert.equal((await memberApi.get(base+'/api/get-constants')).status(),401)
+ assert.equal((await post('/terminal/open',{bookmarkId:view.id,resourceId:view.resourceId,cols:80,rows:24})).status(),403)
+ assert.equal((await post('/native/rpc',{func:'dbAction',args:['bookmarks','remove',{_id:'fixture-view'}]})).status(),403)
+ await page.goto(base+'/member/native')
+ await page.waitForFunction(()=>window.store?.configLoaded && window.store?.bookmarks?.length===2,{},{timeout:12000})
+ await page.evaluate(()=>{window.store.setOpenedSideBar('bookmarks');window.store.expandedKeys=window.store.bookmarkGroups.map(g=>g.id)})
+ const item=page.locator('.tree-item-title[data-item-id="fixture-view"]').first()
+ await item.waitFor({timeout:8000})
+ assert.equal(await item.getAttribute('aria-disabled'),'true')
+ assert.match(await item.innerText(),/仅查看|View only/)
+ await item.click({force:true});await item.dblclick({force:true})
+ await page.evaluate(()=>window.store.onSelectBookmark('fixture-view'))
+ assert.equal(shellCount,0)
+ console.log('BROWSER viewer/ACL/credential projection PASS')
+ const allowed=page.locator('.tree-item-title[data-item-id="fixture-ssh"]').first()
+ await allowed.click()
+ await page.waitForFunction(()=>window.store.tabs.some(x=>x.srcId==='fixture-ssh'&&x.status==='success'),{},{timeout:12000})
+ assert.equal(shellCount,1)
+ // Real browser input is forwarded to a genuine local SSH server.
+ await page.locator('.xterm-helper-textarea').last().focus()
+ await page.keyboard.type('fixture-echo')
+ await page.waitForTimeout(500)
+ assert.match(shellInput.join(''),/fixture-echo/)
+ assert.equal(bad.some(([path,code])=>code===404&&path.includes('/images/electerm')),false)
+ assert.deepEqual(errors,[])
+ console.log('BROWSER native SSH input, legacy password and static paths PASS')
+ // Real HTTP transport: after a normal shell exit, retain the final bytes once.
+ const opened=await post('/terminal/open',{bookmarkId:connect.id,resourceId:connect.resourceId,cols:80,rows:24,mode:'ssh'})
+ assert.equal(opened.status(),200)
+ const {id}=await opened.json()
+ assert.equal((await post('/terminal/input',{id,data:'fixture-exit'})).status(),200)
+ await page.waitForTimeout(500)
+ const result=await post('/terminal/poll',{id})
+ assert.equal(result.status(),200)
+ const last=await result.json()
+ assert.equal(last.closed,true)
+ assert.match(Buffer.from(last.output,'base64').toString(),/FIXTURE_FINAL_OUTPUT/)
+ assert.equal((await post('/terminal/poll',{id})).status(),404)
+ console.log('BROWSER final SSH output delivered once PASS')
+ console.log('BROWSER native shellCount:',shellCount,'tabs:',await page.evaluate(()=>window.store.tabs.map(x=>({id:x.id,status:x.status,srcId:x.srcId}))))
+ console.log('BROWSER errors:',JSON.stringify(errors),'failed responses:',JSON.stringify(bad.slice(0,30)))
+ const b=await browser.newContext()
+ assert.equal((await b.request.post(base+'/api/plus/member/login',{headers,data:{username:'bobby',password:'fixture-account-password'}})).status(),200)
+ assert.equal((await b.request.post(base+'/api/plus/member/terminal/open',{headers,data:{bookmarkId:connect.id,resourceId:connect.resourceId,cols:80,rows:24}})).status(),403)
+ console.log('BROWSER second-account unauthorized resource denied PASS')
+ assert.equal((await api.post(base+'/api/logout',{headers})).status(),204)
+ assert.equal((await unauth.request.get(origin+widgetPath+'/private.json')).status(),404)
+ console.log('BROWSER widget ticket revoked on logout PASS')
+}catch(err){console.error(err);process.exitCode=1}finally{await browser?.close();for(const c of peers)c.end();ssh.close();server.close();setTimeout(()=>process.exit(process.exitCode || 0),100).unref()}

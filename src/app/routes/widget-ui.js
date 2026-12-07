@@ -24,13 +24,13 @@
  *    the host through window.electerm only (postMessage), which is the contract.
  *    The trade-off is that a widget cannot use localStorage; its own key/value
  *    store is reachable through electerm.getConfig/updateConfig.
- *  - no token on purpose: an <iframe> cannot send the `token` header, and the
- *    widget's own asset requests carry no query string, so a per-request token
- *    would 401 every <script>/<img>. Nothing here is user data: only the widget
- *    author's own front-end files.
+ *  - all assets require an unguessable, widget-scoped ticket issued to an
+ *    authenticated administrator. Relative subresources inherit its path.
+ *    Tickets expire with the issuing session and never grant general RPC.
  */
 
 import fs from 'fs'
+import { randomBytes } from 'node:crypto'
 import path from 'path'
 import {
   isValidWidgetId,
@@ -84,8 +84,8 @@ function mimeTypeOf (file) {
 
 // Put the bridge first in <head> so window.electerm exists before any script
 // the widget loads from there.
-function injectBridge (html, id) {
-  const tag = `<script src="${bp(`/api/widget-ui/${id}/${BRIDGE_FILE}`)}"></script>`
+function injectBridge (html, id, ticket) {
+  const tag = `<script src="${bp(`/api/widget-ui/${id}/${ticket}/${BRIDGE_FILE}`)}"></script>`
   const head = /<head[^>]*>/i.exec(html)
   if (head) {
     const at = head.index + head[0].length
@@ -108,6 +108,7 @@ function setCommonHeaders (res) {
   // iframe by changing the url, so never let a stale copy win
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Referrer-Policy', 'no-referrer')
 }
 
 /**
@@ -159,8 +160,27 @@ function resolveWidgetFile (id, segments) {
   return real
 }
 
-export function widgetUIRoutes (app) {
-  app.get(`/api/widget-ui/:id/${BRIDGE_FILE}`, (req, res) => {
+export function widgetUIRoutes (app, auth) {
+  const tickets = new Map()
+  const maxTickets = 1024
+  const valid = (req, res, next) => {
+    setCommonHeaders(res)
+    const entry = tickets.get(req.params.ticket)
+    if (!entry || entry.id !== req.params.id || entry.expires <= Date.now() || !entry.active(req)) return notFound(res)
+    next()
+  }
+  app.post('/api/widget-ui-ticket/:id', auth.requireSession, (req, res) => {
+    setCommonHeaders(res)
+    const { id } = req.params
+    if (!isValidWidgetId(id)) return notFound(res)
+    const now = Date.now()
+    for (const [ticket, entry] of tickets) if (entry.expires <= now || !entry.active()) tickets.delete(ticket)
+    if (tickets.size >= maxTickets) return res.sendStatus(429)
+    const ticket = randomBytes(32).toString('hex')
+    tickets.set(ticket, { id, active: auth.widgetAssetSession(req), expires: now + 12 * 3600000 })
+    res.json({ path: bp('/api/widget-ui/' + id + '/' + ticket) })
+  })
+  app.get(`/api/widget-ui/:id/:ticket/${BRIDGE_FILE}`, valid, (req, res) => {
     const { id } = req.params
     if (!isValidWidgetId(id)) {
       return notFound(res)
@@ -170,7 +190,7 @@ export function widgetUIRoutes (app) {
   })
 
   // express 5: a wildcard needs a name, and arrives as an array of segments
-  app.get('/api/widget-ui/:id/*file', (req, res) => {
+  app.get('/api/widget-ui/:id/:ticket/*file', valid, (req, res) => {
     const { id } = req.params
     const file = resolveWidgetFile(id, req.params.file)
     if (!file) {
@@ -186,7 +206,10 @@ export function widgetUIRoutes (app) {
         return notFound(res)
       }
       res.setHeader('Content-Security-Policy', WIDGET_CSP)
-      return res.type(mimeType).send(injectBridge(html, id))
+      return res.type(mimeType).send(injectBridge(html, id, req.params.ticket))
+    }
+    if (['image/svg+xml', 'application/xml'].some(type => mimeType.startsWith(type))) {
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
     }
     res.type(mimeType)
     res.sendFile(file, { headers: { 'Cache-Control': 'no-store' } })

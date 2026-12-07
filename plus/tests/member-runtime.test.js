@@ -32,6 +32,7 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
   }
   const accountStore = mountAccountManagement(app, adminAuth, root, dbAction)
   let closed = 0
+  let connectionSequence = 0
   // Pure transport double. All auth, storage, role enforcement and HTTP are real.
   const runtimeFactory = ({ sessions }) => {
     const connections = new Map()
@@ -39,7 +40,7 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
       async open (request) {
         const { sessionId, origin, resourceId, onClose, onData } = request
         if (!await sessions.allowed(sessionId, origin, 'resource:connect', resourceId) || !await sessions.allowed(sessionId, origin, 'terminal:input', resourceId)) throw new Error('Denied')
-        const id = 'fixture-' + connections.size
+        const id = 'fixture-' + (++connectionSequence)
         const close = () => { connections.delete(id); closed++; onClose() }
         if (!await sessions.attach(sessionId, origin, resourceId, id, close)) throw new Error('Denied')
         connections.set(id, { close, onData, sessionId, origin })
@@ -63,6 +64,7 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
   }
   const member = mountMemberRuntime(app, adminAuth, root, accountStore, dbAction, env, '', {
     runtimeFactory,
+    terminalLeaseMs: 1500,
     mfaOptions: { characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }) }
   })
   const server = app.listen(0, '127.0.0.1')
@@ -132,14 +134,34 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
   assert.equal(Buffer.from(poll.output, 'base64').toString(), 'fixture-output')
   assert.equal((await a('/terminal/input', { id: handle, data: 'fixture-input' })).status, 200)
   assert.equal((await a('/sftp/list', { id: handle, path: '.' })).status, 403)
+  // The account-level limit also applies across separate authenticated sessions.
+  const otherAlice = await login('alice')
+  const otherCookie = otherAlice.response.headers.get('set-cookie').split(';')[0]
+  const otherSession = (path, body) => request(memberPath + path, 'POST', body, otherCookie)
+  const openBody = { bookmarkId: 'one', resourceId: first.resourceId, cols: 80, rows: 24 }
+  const extra = []
+  for (let i = 0; i < 3; i++) {
+    const response = await otherSession('/terminal/open', openBody)
+    assert.equal(response.status, 200)
+    extra.push((await response.json()).id)
+  }
+  assert.equal((await otherSession('/terminal/open', openBody)).status, 429)
+  for (const id of extra) assert.equal((await otherSession('/terminal/close', { id })).status, 204)
+  // Unpolled sessions are reclaimed even if the browser never sends close.
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  assert.equal((await a('/terminal/poll', { id: handle })).status, 404)
+  const afterLease = await a('/terminal/open', openBody)
+  assert.equal(afterLease.status, 200)
+  const replacementHandle = (await afterLease.json()).id
+
   const bobLogin = await login('bobby')
   const bCookie = bobLogin.response.headers.get('set-cookie').split(';')[0]
   const b = (path, body = {}) => request(memberPath + path, 'POST', body, bCookie)
   assert.deepEqual((await (await b('/status')).json()).bookmarks.map(row => row.id), ['two'])
-  assert.equal((await b('/terminal/input', { id: handle, data: 'fixture-other' })).status, 403)
-  assert.equal((await b('/terminal/poll', { id: handle })).status, 404)
+  assert.equal((await b('/terminal/input', { id: replacementHandle, data: 'fixture-other' })).status, 403)
+  assert.equal((await b('/terminal/poll', { id: replacementHandle })).status, 404)
   assert.equal((await grant(2, alice.id, first.resourceId, 'none')).status, 200)
-  assert.equal((await a('/terminal/poll', { id: handle })).status, 404)
+  assert.equal((await a('/terminal/poll', { id: replacementHandle })).status, 404)
   assert.equal((await a('/status')).status, 401)
   assert.ok(closed > 0)
   // Enroll an independent user TOTP. The administrator's factor is never used.

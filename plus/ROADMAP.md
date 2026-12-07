@@ -538,3 +538,31 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   HTTP 403 for direct connection attempts, and restored interactivity
   after permission is granted and the renderer is refreshed.
 - 262 Node tests and production Vite build passed.
+
+## v6.0.6-plus.65 — First independent audit remediation
+
+- PLUS-001/002: strict port-specific known_hosts lookup; revoked keys win
+  regardless of record order. Hashed IPv6 and wildcard/negative patterns tested.
+- PLUS-003/004: preserve administrator SSH and SFTP switches on delegated
+  edits; distinguish migrated editor grants from revoked other-user grants.
+  Keep conservative resource-version rotation and require reauthorization.
+- PLUS-005: normalize personal settings by field type and range on read and
+  write, validate theme/language, and allow users to reset only their own settings.
+- PLUS-006: activate read-only GitHub Actions checks and upstream monitoring,
+  propagate build failures, and add Chromium + real loopback SSH smoke tests.
+- PLUS-007: anchor relative renderer assets to the configured base path.
+- R-01/02: document the persistent known_hosts path and decode legacy stored
+  passwords on the server; normalize legacy password encoding on authorized edits.
+- R-03/05: preserve final shell output once after graceful closure, with fresh
+  ACL, revision and session checks; cap connections per account across sessions;
+  enforce a 20-second connection deadline and 120-second idle handle lease.
+- R-04: administrator widget assets require scoped revocable session tickets;
+  redact ticket paths from logs, disable caching, sandbox SVG/XML, protect private
+  bookmark icons, and retain personal-profile owner isolation.
+- Linux x86_64: 265 Node tests passed, including actual SFTP protocol coverage.
+  Production build and Chromium smoke passed on both / and /electerm, including
+  actual legacy-password SSH login/input, final output, viewer restrictions,
+  cross-account rejection, administrator renderer and sandboxed widget assets.
+- Development prerelease: native member SFTP, AI, widget integration, advanced
+  settings, and native creation/deletion remain incomplete; full commercial MFA,
+  other architectures and production load testing are not certified.

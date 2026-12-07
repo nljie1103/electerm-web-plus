@@ -61,7 +61,7 @@ test('both navigation routes share a guarded native setting tab', () => {
 test('upstream UI adapter integrates both entries and fails without partial writes on upstream drift', t => {
   const directory = mkdtempSync(join(tmpdir(), 'plus-native-ui-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const files = ['components/sidebar/left-sidebar-icons.jsx', 'components/sidebar/index.jsx', 'components/setting-panel/setting-modal.jsx', 'components/bookmark-form/form-renderer.jsx', 'components/tree-list/tree-item-op.jsx', 'components/tree-list/tree-list.jsx', 'components/tree-list/tree-list-item.jsx', 'components/bookmark-form/index.jsx', 'store/setting.js', 'components/sidebar/bookmark-select.jsx', 'components/bookmark-form/tree-select.jsx', 'components/tree-list/tree-list.styl']
+  const files = ['components/sidebar/left-sidebar-icons.jsx', 'components/sidebar/index.jsx', 'components/setting-panel/setting-modal.jsx', 'components/bookmark-form/form-renderer.jsx', 'components/tree-list/tree-item-op.jsx', 'components/tree-list/tree-list.jsx', 'components/tree-list/tree-list-item.jsx', 'components/bookmark-form/index.jsx', 'store/setting.js', 'components/sidebar/bookmark-select.jsx', 'components/bookmark-form/tree-select.jsx', 'components/tree-list/tree-list.styl', 'components/widgets/custom-widget-panel.jsx']
   for (const file of files) {
     const target = join(directory, file)
     mkdirSync(dirname(target), { recursive: true })

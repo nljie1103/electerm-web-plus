@@ -16,13 +16,10 @@
  *  - the name has to resolve inside `<data dir>/icons` after symlinks are
  *    followed, so a link planted by a zip cannot reach out of the folder;
  *  - only extensions an `<img>` can actually show are served;
- *  - no token on purpose: an `<img>` cannot send the `token` header, and the
- *    names are the sha256 prefix of the file (see lib/icon-download.js), so the
- *    folder cannot be listed or guessed, only addressed byte for byte. Same
- *    reasoning as the widget assets in ./widget-ui.js.
+ *  - require the existing administrator cookie; ordinary member pages do not
+ *    receive private administrator icon URLs.
  *
- * Names are content addressed, so a name always means the same bytes: the
- * response can be cached forever, and replacing an icon writes a new name.
+ * Names are content addressed, but private icon responses are not cached.
  */
 
 import fs from 'fs'
@@ -102,18 +99,19 @@ export function resolveIconFile (name) {
   return real
 }
 
-export function iconRoutes (app) {
-  app.get('/api/icon/:name', (req, res) => {
+export function iconRoutes (app, requireSession) {
+  app.get('/api/icon/:name', requireSession, (req, res) => {
     const file = resolveIconFile(req.params.name)
     if (!file) {
       return notFound(res)
     }
+    if (path.extname(file).toLowerCase() === '.svg') res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
     res.sendFile(file, {
-      // content addressed, explanation at the top of this file
-      maxAge: '365d',
-      immutable: true,
+      // Private administrator assets must not persist in a shared browser cache.
+      cacheControl: false,
       headers: {
-        'X-Content-Type-Options': 'nosniff'
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, no-store'
       }
     }, err => {
       if (err && !res.headersSent) {

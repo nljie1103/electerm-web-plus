@@ -78,6 +78,12 @@ test('restricted transport unit: trusted key check, shell and file capability se
   await assert.rejects(runtime.open(args), /failed or denied/)
   assert.equal(shellCalls, 0)
   writeFileSync(knownHostsPath, bookmark.host + ' ' + key.type + ' ' + publicKey.toString('base64') + '\n', { mode: 0o600 })
+  class StalledClient extends FakeClient {
+    shell () {}
+  }
+  const stalled = createRestrictedSsh({ dbAction: async () => bookmark, grantKey, sessions, policy, knownHostsPath, createClient: () => new StalledClient(), pollMs: 50, openTimeoutMs: 100 })
+  const keepAlive = setTimeout(() => {}, 300)
+  try { await assert.rejects(stalled.open(args), /failed or denied/) } finally { clearTimeout(keepAlive); stalled.closeAll() }
   const id = await runtime.open(args)
   assert.equal(output, 'fixture-output')
   assert.equal(await runtime.input(other, origin, id, 'bad'), false)

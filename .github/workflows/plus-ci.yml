@@ -1,0 +1,41 @@
+name: Plus checks
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-dejavu-core python3 make g++
+      - run: npm ci --legacy-peer-deps --ignore-scripts
+      - run: npm rebuild node-pty @serialport/bindings-cpp
+      - run: node build/bin/install.js
+      - run: node --test test/unit/*.js plus/tests/*.test.js
+      - run: npm run vite-build
+      - run: node build/bin/copy.js
+      - name: Install isolated Chromium test harness
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/plus-chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/plus-browser" --no-save --ignore-scripts playwright-core@1.65.2
+          node "$RUNNER_TEMP/plus-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Chromium and real loopback SSH smoke (root and subpath)
+        run: |
+          set -euo pipefail
+          for prefix in '' /electerm; do
+            fixture=$(mktemp -d)
+            mkdir -m 700 "$fixture/home" "$fixture/db" "$fixture/security"
+            env -i PATH="$PATH" HOME="$fixture/home" NODE_ENV=production HOST=127.0.0.1 PORT=0 ENABLE_AUTH=1 SERVER_PASS=fixture-admin-password DISABLE_LOCAL_TERMINAL=1 PLUS_SECURITY_DIR="$fixture/security" DB_PATH="$fixture/db" PLUS_KNOWN_HOSTS_PATH="$fixture/known_hosts" AUDIT_FIXTURE_DIR="$fixture" PLAYWRIGHT_CORE_PATH="$RUNNER_TEMP/plus-browser/node_modules/playwright-core/index.mjs" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/plus-chromium" BASE_PATH="$prefix" CAPTCHA_TYPE=none node plus/tests/browser-smoke.mjs
+            rm -rf "$fixture"
+          done
+      - run: git diff --check
