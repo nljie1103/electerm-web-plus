@@ -63,3 +63,17 @@ test('invalid account data and insecure directory rejected', async t => {
   chmodSync(dir, 0o755)
   await assert.rejects(openAccountStore(dir), /private/)
 })
+
+test('legitimate concurrent sign-ins queue while a single account has bounded pending work', async t => {
+  const dir = directory(t)
+  const store = await openAccountStore(dir)
+  t.after(() => store.close())
+  const names = Array.from({ length: 12 }, (_, i) => 'fixture-' + i)
+  for (const name of names) await store.create(name, 'fixture-password-one')
+  const result = await Promise.all(names.map(name => store.authenticate(name, 'fixture-password-one')))
+  assert.deepEqual(result.map(a => a.name), names)
+  const pending = await Promise.allSettled(Array.from({ length: 10 }, () => store.authenticate(names[0], 'fixture-password-one')))
+  assert.equal(pending.filter(r => r.status === 'fulfilled').length, 2)
+  assert.equal(await store.authenticate(names[0], 'fixture-password-one').then(a => a.name), names[0])
+  await assert.rejects(store.authenticate(names[0], 'fixture-password-one', () => false), /rate limited/)
+})

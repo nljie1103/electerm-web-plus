@@ -1,0 +1,20 @@
+services:
+  electerm:
+    build: .
+    image: electerm-web-plus:6.0.6-plus.66
+    restart: unless-stopped
+    init: true
+    environment:
+      SERVER_PASS: "${SERVER_PASS:?Set a strong administrator password}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set the public HTTPS origin}"
+    ports:
+      - "127.0.0.1:5577:5577"
+    volumes:
+      - electerm_state:/state
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    pids_limit: 256
+    stop_grace_period: 15s
+volumes:
+  electerm_state:

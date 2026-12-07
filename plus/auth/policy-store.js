@@ -61,6 +61,14 @@ export function openPolicyStore (directory, { accounts } = {}) {
     }
     return Object.freeze({
       read,
+      async prepareAtomicWrite (expectedRevision, snapshot) {
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || closed) throw new TypeError('Invalid policy revision')
+        validateSnapshot(snapshot)
+        const data = JSON.stringify(snapshot)
+        await buildPolicy(JSON.parse(data))
+        if (closed || currentRevision() !== expectedRevision) throw new Error('Policy revision conflict')
+        return Object.freeze({ path, expectedRevision, data })
+      },
       async replace (expectedRevision, snapshot) {
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('Invalid policy revision')
         validateSnapshot(snapshot)

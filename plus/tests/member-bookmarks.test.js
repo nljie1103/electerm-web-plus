@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { openAccountStore } from '../auth/accounts.js'
 import { openPolicyStore } from '../auth/policy-store.js'
 import { createAccountSessions } from '../auth/sessions.js'
@@ -45,6 +46,14 @@ test('delegated bookmark mutations use atomic native SQLite writes, exact ACLs a
   const snap = policy.read()
   await policy.replace(snap.revision, { ...snap.value, grants: [...snap.value.grants, ...bookmarkRoles.connect.map(action => ({ kind: 'user', id: bob.id, resourceId, action }))] })
   assert.equal(await policy.canAccess(bob, 'resource:connect', resourceId), true)
+  const policyDb = new DatabaseSync(join(directory, 'accounts', 'policy.sqlite'))
+  policyDb.exec("CREATE TRIGGER fixture_failure BEFORE INSERT ON policy_audit BEGIN SELECT RAISE(ABORT, 'fixture failure'); END")
+  try {
+    await assert.rejects(editor('update', body, a), /fixture failure/)
+    assert.deepEqual(await dbAction('bookmarks', 'findOne', { _id: original._id }), original)
+    assert.equal(await policy.canAccess(bob, 'resource:connect', resourceId), true)
+    assert.equal(await policy.canAccess(alice, 'resource:update', resourceId), true)
+  } finally { policyDb.exec('DROP TRIGGER fixture_failure'); policyDb.close() }
   assert.deepEqual(await editor('update', body, a), { ok: true, needsReauthorization: true, editorGrantMigrated: true, otherGrantsRevoked: 1 })
   const changed = await dbAction('bookmarks', 'findOne', { _id: original._id })
   assert.equal(changed.title, 'Renamed')

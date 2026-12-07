@@ -1,5 +1,5 @@
 import express from 'express'
-import { dbAction, memberBookmarkWrite, memberBookmarkWriteAvailable } from '../db/index.js'
+import { dbAction, getDb, memberBookmarkWrite, memberBookmarkWriteAvailable } from '../db/index.js'
 import { mountMemberRuntime } from '../../../plus/auth/member-runtime.js'
 import { mountAccountManagement } from '../../../plus/auth/management.js'
 import { assertSingleUserMode } from '../../../plus/auth/mode.js'
@@ -36,6 +36,8 @@ export async function createApp () {
   const bootstrapEnv = { ...process.env }
   let runningRevision = loadSecuritySettings(process.env)
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
+  // Fail startup before serving traffic if the data store cannot be opened.
+  await getDb()
   const auth = createBrowserAuth(process.env, basePath, {
     recordAudit: recoveryDirectory
       ? event => {
@@ -56,8 +58,16 @@ export async function createApp () {
       : undefined
   })
   const app = express()
+  app.disable('x-powered-by')
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN')
+    next()
+  })
   // optional BASE_PATH sub-path, see ./base-path.js
   app.use(stripBasePath())
+  app.get('/healthz', (req, res) => res.set('Cache-Control', 'no-store').status(app.locals.shuttingDown ? 503 : 200).json({ status: app.locals.shuttingDown ? 'stopping' : 'ok' }))
   // parse application/x-www-form-urlencoded
   app.use(express.urlencoded({ extended: true }))
 
@@ -105,6 +115,7 @@ export async function createApp () {
   // Members use the restricted application, never upstream admin RPC.
   const accountStore = mountAccountManagement(app, auth, recoveryDirectory, dbAction, () => memberRuntime?.enabled() === true)
   const memberRuntime = mountMemberRuntime(app, auth, recoveryDirectory, accountStore, dbAction, process.env, basePath, { bookmarkWrite: memberBookmarkWrite, bookmarkWriteAvailable: memberBookmarkWriteAvailable })
+  app.locals.closeMemberRuntime = () => memberRuntime?.invalidate()
   app.use((req, res, next) => {
     res.locals.memberModeEnabled = memberRuntime?.enabled() === true
     next()

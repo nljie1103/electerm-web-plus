@@ -57,7 +57,8 @@ export function wsRoutes (app, auth) {
   const wsInstance = expressWs(app, undefined, {
     wsOptions: {
       verifyClient: auth.verifyClient,
-      perMessageDeflate: false
+      perMessageDeflate: false,
+      maxPayload: 16 * 1024 * 1024
     }
   })
   // `ws` re-emits the http server's listen errors on its WebSocketServer, and an

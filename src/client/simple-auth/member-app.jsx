@@ -1,3 +1,4 @@
+import { inputChunk, inputBytes } from '../common/member-input.js'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, theme } from 'antd'
 import { Terminal } from '@xterm/xterm'
@@ -21,6 +22,8 @@ async function request (path, body = {}) {
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}))
     const loginErrors = {
+      'bookmark-storage-failure': t('Bookmark storage failed. No changes were committed.', '书签保存失败，未提交修改。'),
+      'bookmark-changed': t('Bookmark or permissions changed. Refresh and try again.', '书签或权限已更新，请刷新后重试。'),
       'member-credentials-invalid': t('Incorrect username or password, or account disabled.', '用户名或密码错误，或账户已停用。'),
       'member-captcha-invalid': t('CAPTCHA receipt expired or invalid. Complete verification again.', '人机验证凭证已过期或无效，请重新完成验证。'),
       'member-totp-invalid': t('Incorrect or already used authenticator code. Try the next code.', '身份验证器验证码错误或已使用，请使用下一组验证码。'),
@@ -261,15 +264,15 @@ function MemberTerminal ({ bookmark, onEnd, mode }) {
       try {
         while (queue) {
           if (!handle || disposed) break
-          const data = queue.slice(0, 4000)
-          queue = queue.slice(4000)
+          const data = inputChunk(queue, 4000)
+          queue = queue.slice(data.length)
           await request('/terminal/input', { id: handle, data })
         }
       } catch (err) { stop(err) } finally { sending = false }
     }
     const input = term?.onData(data => {
       if (!handle || disposed) return
-      if (queue.length + data.length > 65536) return stop(new Error(t('Input buffer limit exceeded.', '输入缓冲区超限。')))
+      if (inputBytes(queue) + inputBytes(data) > 65536) return stop(new Error(t('Input buffer limit exceeded.', '输入缓冲区超限。')))
       queue += data
       send()
     })

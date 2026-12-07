@@ -566,3 +566,30 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 - Development prerelease: native member SFTP, AI, widget integration, advanced
   settings, and native creation/deletion remain incomplete; full commercial MFA,
   other architectures and production load testing are not certified.
+
+## v6.0.6-plus.66 — Production audit remediation
+
+- PROD-001/002: update ws to 7.5.14, tar to 8.1.4, nanoid and related
+  dependencies; production npm audit reports zero findings. Full audit
+  reports 11 moderate development dependency entries, no high/critical.
+- PROD-003: shared UTF-8 byte-bounded chunking for both member renderers;
+  real Chromium long mixed-Unicode paste preserved by loopback SSH.
+- PROD-004: native bookmark, group and permission writes commit in the
+  same SQLite attached-database rollback-journal transaction; a policy
+  audit insert failure rolls back both stores. Require same filesystem
+  and DELETE journal mode; reject incompatible storage.
+- PROD-005: bounded authentication queue, retained hash concurrency,
+  per-account/source limits and retry response; configurable connection
+  limits. Short isolated 100-account tests succeeded with a configured
+  100-connection limit (default remains 64).
+- PROD-006: private native SQLite directories/files and opt-in authenticated
+  AES-256-GCM storage of bookmarks/profiles; fresh Docker defaults to
+  encryption. Existing encrypted rows require matching key. Legacy
+  deployment migration requires a complete cold backup.
+- PROD-007: reproducible source-based Docker/Compose, non-root execution,
+  liveness endpoint, restart policy, graceful stop and deployment/recovery
+  instructions. Linux x86_64 image build and startup verified.
+- 268 Node tests and root/subpath real browser tests passed. No claim of
+  full production certification: additional archive compatibility and
+  full encrypted backup/restore testing remain incomplete, as do long
+  soak, ARM64, live commercial MFA, native feature parity and HA.

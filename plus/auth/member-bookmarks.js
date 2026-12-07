@@ -68,11 +68,6 @@ export function createMemberBookmarkEditor (dbAction, bookmarkWrite, grantKey) {
       const snap = policy.read()
       if (snap.revision !== revision || (!creating && snap.value.grants.some(g => g.kind === 'role' && g.resourceId === body.resourceId))) throw new Error('Policy changed or inherited grant')
       const guard = () => enabled() && accounts.isCurrent(principal) && !!sessions.principal(sid, origin, false) && policy.read().revision === revision
-      // CAS and synchronous authorization check are inside the same upstream
-      // SQLite transaction. Any failure before a write leaves data unchanged.
-      await bookmarkWrite(id, previous, next, guard, creating ? { id: 'plus-member-' + principal.id, title: 'User · ' + accounts.get(principal.id).name } : undefined)
-      // The fresh version has no inherited grants. On a concurrent policy
-      // update, fail closed (admin must reauthorize the new version).
       const otherGrantsRevoked = creating ? 0 : new Set(snap.value.grants.filter(g => g.resourceId === body.resourceId && g.kind === 'user' && g.id !== principal.id).map(g => g.id)).size
       const grants = snap.value.grants.filter(g => creating || g.resourceId !== body.resourceId)
       if (next) {
@@ -80,12 +75,17 @@ export function createMemberBookmarkEditor (dbAction, bookmarkWrite, grantKey) {
         const actions = creating ? bookmarkRoles.editor : snap.value.grants.filter(g => g.kind === 'user' && g.id === principal.id && g.resourceId === body.resourceId).map(g => g.action)
         for (const action of actions) grants.push({ kind: 'user', id: principal.id, resourceId, action })
       }
+      // The original bookmark, group membership and permission snapshot commit
+      // together using SQLite's attached-database rollback-journal transaction.
+      const prepared = await policy.prepareAtomicWrite(revision, { memberships: snap.value.memberships, grants })
       try {
-        await policy.replace(revision, { memberships: snap.value.memberships, grants })
-        return { ok: true, needsReauthorization: otherGrantsRevoked > 0, editorGrantMigrated: !!next, otherGrantsRevoked }
-      } catch {
-        return { ok: true, needsReauthorization: true, editorGrantMigrated: false, otherGrantsRevoked }
+        await bookmarkWrite(id, previous, next, guard, creating ? { id: 'plus-member-' + principal.id, title: 'User · ' + accounts.get(principal.id).name } : undefined, prepared)
+      } catch (cause) {
+        const error = new Error('Atomic bookmark write failed: ' + cause.message, { cause })
+        error.code = /conflict/i.test(cause.message) ? 'bookmark-conflict' : 'bookmark-storage-failure'
+        throw error
       }
+      return { ok: true, needsReauthorization: otherGrantsRevoked > 0, editorGrantMigrated: !!next, otherGrantsRevoked }
     } finally { writing = false }
   }
 }

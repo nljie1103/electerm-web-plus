@@ -1,3 +1,4 @@
+import { inputChunk, inputBytes } from '../common/member-input.js'
 // Native renderer compatibility transport, backed only by member endpoints.
 // The administrator WebSocket and dispatcher are never used by this bridge.
 const root = '/api/plus/member'
@@ -128,15 +129,15 @@ export function installMemberNativeBridge () {
       sending = true
       try {
         while (queue && socket.readyState === WebSocket.OPEN) {
-          const data = queue.slice(0, 3000)
-          queue = queue.slice(3000)
+          const data = inputChunk(queue, 3000)
+          queue = queue.slice(data.length)
           await memberRequest('/terminal/input', { id, data })
         }
       } catch { socket.close() } finally { sending = false }
     }
     socket.send = value => {
       if (socket.readyState !== WebSocket.OPEN || typeof value !== 'string') return false
-      if (queue.length + value.length > 65536) { socket.close(); return false }
+      if (inputBytes(queue) + inputBytes(value) > 65536) { socket.close(); return false }
       queue += value
       flush()
       return true

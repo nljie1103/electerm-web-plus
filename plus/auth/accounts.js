@@ -43,10 +43,31 @@ export async function openAccountStore (directory) {
     const publicAccount = row => row ? { id: row.id, name: row.name, active: row.active === 1, version: row.version } : null
     let pending = 0
     let closed = false
-    async function bounded (fn) {
-      if (closed || pending >= 2) throw new Error('Account store unavailable')
-      pending++
-      try { return await fn() } finally { pending-- }
+    const waiting = []
+    const byPrincipal = new Map()
+    async function bounded (fn, principal = '') {
+      if (closed || waiting.length >= 128 || (byPrincipal.get(principal) || 0) >= 2) throw new Error('Account store unavailable')
+      byPrincipal.set(principal, (byPrincipal.get(principal) || 0) + 1)
+      try {
+        if (pending >= 2 || waiting.length) {
+          await new Promise((resolve, reject) => {
+            const item = { resolve, timer: setTimeout(() => {
+              const index = waiting.indexOf(item)
+              if (index >= 0) waiting.splice(index, 1)
+              reject(new Error('Account queue timeout'))
+            }, 10000) }
+            waiting.push(item)
+          })
+        } else pending++
+        try { return await fn() } finally {
+          const next = waiting.shift()
+          if (next) { clearTimeout(next.timer); next.resolve() } else pending--
+        }
+      } finally {
+        const count = byPrincipal.get(principal) - 1
+        if (count) byPrincipal.set(principal, count)
+        else byPrincipal.delete(principal)
+      }
     }
     function transaction (fn) {
       if (closed) throw new Error('Account store closed')
@@ -80,15 +101,16 @@ export async function openAccountStore (directory) {
           })
         })
       },
-      async authenticate (name, password) {
+      async authenticate (name, password, admitted = () => true) {
         if (!validAccountName(name) || !validAccountPassword(password)) return null
         return bounded(async () => {
+          if (!admitted()) throw new Error('Authentication rate limited')
           const row = byName.get(name)
           const ok = await verify(row?.password_hash || dummyHash, password)
           if (!ok || !row || row.active !== 1) return null
           const current = byId.get(row.id)
           return current?.version === row.version && current.active === 1 ? publicAccount(current) : null
-        })
+        }, name)
       },
       async resetPassword (id, version, password) {
         if (!validAccountPassword(password)) throw new TypeError('Invalid password')
@@ -126,7 +148,7 @@ export async function openAccountStore (directory) {
         return publicAccount(byId.get(id))
       },
       close () {
-        if (pending) throw new Error('Account store busy')
+        if (pending || waiting.length) throw new Error('Account store busy')
         db.close()
         closed = true
       }

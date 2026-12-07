@@ -113,6 +113,11 @@ try{
  await page.keyboard.type('fixture-echo')
  await page.waitForTimeout(500)
  assert.match(shellInput.join(''),/fixture-echo/)
+ const pasted='a'.repeat(2999)+'😀Z中文𠮷'+ 'b'.repeat(4001)+'🎉END'
+ await page.keyboard.insertText(pasted)
+ for(let i=0;i<40&&!shellInput.join('').includes(pasted);i++) await page.waitForTimeout(100)
+ assert.ok(shellInput.join('').includes(pasted),'UTF-8 paste bytes differ')
+ console.log('BROWSER long Unicode paste preserved PASS')
  assert.equal(bad.some(([path,code])=>code===404&&path.includes('/images/electerm')),false)
  assert.deepEqual(errors,[])
  console.log('BROWSER native SSH input, legacy password and static paths PASS')

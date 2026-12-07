@@ -27,6 +27,10 @@ const getCookie = (req, name) => (req.headers.cookie || '').split(';').map(v => 
 export function mountMemberRuntime (app, auth, directory, accountStore, dbAction, env, basePath = '', { runtimeFactory = createRestrictedSsh, mfaOptions, bookmarkWrite, bookmarkWriteAvailable = async () => !!bookmarkWrite, terminalLeaseMs = 120000 } = {}) {
   if (!directory || !accountStore) return null
   if (!Number.isInteger(terminalLeaseMs) || terminalLeaseMs < 100 || terminalLeaseMs > 600000) throw new TypeError('Invalid terminal lease')
+  const maxConnections = Number(env.PLUS_MAX_CONNECTIONS || 64)
+  const maxPerAccount = Number(env.PLUS_MAX_CONNECTIONS_PER_ACCOUNT || 4)
+  if (!Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 ||
+      !Number.isInteger(maxPerAccount) || maxPerAccount < 1 || maxPerAccount > 16) throw new Error('Invalid member connection limits')
   const modeFile = resolve(directory, 'member-mode.json')
   let enabled = false
   if (existsSync(modeFile)) {
@@ -46,7 +50,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       const factors = openMemberFactors(dataDirectory, grantKey)
       const sessions = createAccountSessions({ accounts, policy })
       const catalog = createBookmarkCatalog(dbAction, grantKey)
-      const runtime = runtimeFactory({ dbAction, grantKey, sessions, policy })
+      const runtime = runtimeFactory({ dbAction, grantKey, sessions, policy, maxConnections })
       const nativeProfiles = openNativeProfiles(dataDirectory)
       return { accounts, policy, factors, sessions, catalog, runtime, nativeProfiles, edit: createMemberBookmarkEditor(dbAction, bookmarkWrite, grantKey) }
     })().catch(err => { opening = undefined; throw err })
@@ -58,6 +62,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   const pending = new Map()
   const enrollments = new Map()
   const failures = new Map()
+  const loginPending = new Map()
   const terminals = new Map()
   const ipSource = createIpSource(env)
   // Use the live administrator policy and its trusted IP resolver, not a second whitelist.
@@ -197,7 +202,17 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     const bypassIp = whitelistIp(req)
     if (!bypassIp && !await engine.verifyCaptcha(req, now)) return fail('member-captcha-invalid')
     let account
-    try { account = await accounts.authenticate(req.body.username, req.body.password) } catch { return res.sendStatus(429) }
+    // Bound queued credentials globally and per source; do not weaken the
+    // existing CAPTCHA and failure backoff when draining the queue.
+    if ((loginPending.get(ip) || 0) >= 128 || (!loginPending.has(ip) && loginPending.size >= 256)) return res.set('Retry-After', '2').sendStatus(429)
+    loginPending.set(ip, (loginPending.get(ip) || 0) + 1)
+    try {
+      account = await accounts.authenticate(req.body.username, req.body.password, () => !res.destroyed && enabled && generation === epoch && !(failures.get(ip)?.retry > Date.now()))
+    } catch { return res.set('Retry-After', '2').sendStatus(429) } finally {
+      const count = loginPending.get(ip) - 1
+      if (count) loginPending.set(ip, count)
+      else loginPending.delete(ip)
+    }
     if (!enabled || generation !== epoch || engine !== mfa) return res.sendStatus(409)
     if (!account || !accounts.isCurrent(account)) return fail('member-credentials-invalid')
     if (bypassIp) {
@@ -276,6 +291,8 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
         const result = await state.edit(operation, req.body, { ...state, enabled: () => enabled })
         res.json(result)
       } catch (err) {
+        if (err.code === 'bookmark-storage-failure') return res.status(503).json({ error: 'bookmark-storage-failure' })
+        if (err.code === 'bookmark-conflict' || /revision conflict/i.test(err.message)) return res.status(409).json({ error: 'bookmark-changed' })
         res.status(err instanceof TypeError ? 400 : 403).json({ error: 'bookmark-mutation-denied' })
       }
     }))
@@ -290,7 +307,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   }
   app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin, principal, policy }) => {
     if (!(exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows']) || (exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows', 'mode']) && ['auto', 'ssh', 'sftp'].includes(req.body.mode)))) return res.sendStatus(400)
-    if (terminals.size >= 64 || [...terminals.values()].filter(t => t.sid === sid || t.owner === principal.id).length >= 4) return res.sendStatus(429)
+    if (terminals.size >= maxConnections || [...terminals.values()].filter(t => t.sid === sid || t.owner === principal.id).length >= maxPerAccount) return res.set('Retry-After', '2').sendStatus(429)
     const id = token()
     const entry = { sid, owner: principal.id, bookmarkId: req.body.bookmarkId, resourceId: req.body.resourceId, revision: policy.read().revision, buffer: [], bytes: 0, runtimeId: null, closed: false }
     terminals.set(id, entry)

@@ -18,6 +18,7 @@ jobs:
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y fontconfig fonts-dejavu-core python3 make g++
       - run: npm ci --legacy-peer-deps --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm rebuild node-pty @serialport/bindings-cpp
       - run: node build/bin/install.js
       - run: node --test test/unit/*.js plus/tests/*.test.js
@@ -35,7 +36,7 @@ jobs:
           for prefix in '' /electerm; do
             fixture=$(mktemp -d)
             mkdir -m 700 "$fixture/home" "$fixture/db" "$fixture/security"
-            env -i PATH="$PATH" HOME="$fixture/home" NODE_ENV=production HOST=127.0.0.1 PORT=0 ENABLE_AUTH=1 SERVER_PASS=fixture-admin-password DISABLE_LOCAL_TERMINAL=1 PLUS_SECURITY_DIR="$fixture/security" DB_PATH="$fixture/db" PLUS_KNOWN_HOSTS_PATH="$fixture/known_hosts" AUDIT_FIXTURE_DIR="$fixture" PLAYWRIGHT_CORE_PATH="$RUNNER_TEMP/plus-browser/node_modules/playwright-core/index.mjs" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/plus-chromium" BASE_PATH="$prefix" CAPTCHA_TYPE=none node plus/tests/browser-smoke.mjs
+            env -i PATH="$PATH" HOME="$fixture/home" NODE_ENV=production HOST=127.0.0.1 PORT=0 ENABLE_AUTH=1 SERVER_PASS=fixture-admin-password DISABLE_LOCAL_TERMINAL=1 PLUS_SECURITY_DIR="$fixture/security" DB_PATH="$fixture/db" PLUS_KNOWN_HOSTS_PATH="$fixture/known_hosts" PLUS_BOOKMARK_ENCRYPTION=1 AUDIT_FIXTURE_DIR="$fixture" PLAYWRIGHT_CORE_PATH="$RUNNER_TEMP/plus-browser/node_modules/playwright-core/index.mjs" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/plus-chromium" BASE_PATH="$prefix" CAPTCHA_TYPE=none node plus/tests/browser-smoke.mjs
             rm -rf "$fixture"
           done
       - run: git diff --check

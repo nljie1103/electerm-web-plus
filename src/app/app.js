@@ -6,11 +6,14 @@ import log from './common/log.js'
 import { createApp } from './server/server.js'
 import { packInfo } from './common/runtime-constants.js'
 
+process.umask(0o077)
 process.on('uncaughtException', (err) => {
   log.error('uncaughtException', err)
+  process.exit(1)
 })
 process.on('unhandledRejection', (err) => {
   log.error('unhandledRejection', err)
+  process.exit(1)
 })
 
 async function main () {
@@ -38,6 +41,18 @@ async function main () {
   if (wss) {
     wss.on('error', onError)
   }
+  let stopping = false
+  const shutdown = () => {
+    if (stopping) return
+    stopping = true
+    app.locals.shuttingDown = true
+    app.locals.closeMemberRuntime?.()
+    for (const ws of wss?.clients || []) ws.close(1001, 'Server shutdown')
+    server.close(() => process.exit(0))
+    setTimeout(() => { server.closeAllConnections(); process.exit(0) }, 8000).unref()
+  }
+  process.once('SIGTERM', shutdown)
+  process.once('SIGINT', shutdown)
 }
 
 // main() is async, so anything thrown inside it (a failed import, an
