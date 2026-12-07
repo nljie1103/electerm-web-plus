@@ -255,6 +255,7 @@ test('email-only mode fails closed on SMTP errors and throttles resend', async t
   const f = await fixture(t, { mfaOptions: { sendEmail: async () => { throw new Error('SMTP offline') } } }, emailEnv)
   const failed = await f.post('/login', { password: '1' })
   assert.equal(failed.status, 503)
+  assert.equal((await failed.json()).error, 'email-unavailable')
   assert.equal(failed.headers.get('set-cookie'), null)
   assert.equal((await f.post('/login', { password: '1' })).status, 429)
   assert.equal(await f.status(''), 401)
@@ -598,6 +599,7 @@ test('a timeout releases the peer and a late hook cannot finish login', async t 
   const credentials = { password: env.SERVER_PASS }
   const timeout = await f.post('/login', credentials)
   assert.equal(timeout.status, 503)
+  assert.equal((await timeout.json()).error, 'extension-unavailable')
   assert.equal(timeout.headers.get('set-cookie'), null)
   assert.equal(firstSignal.aborted, true)
   late.resolve(true)
@@ -663,4 +665,41 @@ test('external login extensions cannot silently replace a configured Plus verifi
   assert.throws(() => createBrowserAuth({ ...env, CAPTCHA_TYPE: 'image' }, '', { loginExtension }), /cannot be combined/)
   const auth = createBrowserAuth(env, '', { loginExtension })
   assert.throws(() => auth.prepareMfa({ ...env, CAPTCHA_TYPE: 'image' }), /cannot be combined/)
+})
+
+test('email cooldown explicitly invalidates consumed receipts and MFA advertises expiry', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const f = await fixture(t, { mfaOptions: { characterFactory: async () => ({ answer: 'ABCD2', publicData: { type: 'image' } }), sendEmail: async () => {} } }, { ...emailEnv, CAPTCHA_TYPE: 'image' })
+  async function verified () {
+    const c = await (await f.post('/login-captcha', {})).json()
+    const r = await f.post('/login-captcha/verify', { captchaId: c.id, part: 'image', partId: c.id, proof: 'ABCD2' })
+    assert.equal(r.status, 200)
+    return { password: env.SERVER_PASS, captchaId: c.id, captchaReceipt: (await r.json()).receipt }
+  }
+  const first = await f.post('/login', await verified())
+  assert.equal(first.status, 202)
+  const pending = await first.json()
+  assert.ok(pending.expiresInMs > 0 && pending.expiresInMs <= 300000)
+  const second = await verified()
+  const blocked = await f.post('/login', second)
+  assert.equal(blocked.status, 429)
+  assert.deepEqual(await blocked.json(), { error: 'mfa-rate-limited', captchaConsumed: true })
+  now += 61000
+  assert.equal((await f.post('/login', second)).status, 401)
+  assert.equal((await f.post('/login', await verified())).status, 202)
+  now += 300001
+  const expired = await f.post('/login', { challengeId: pending.challengeId, emailCode: '000000' })
+  assert.equal(expired.status, 401)
+  assert.equal((await expired.json()).error, 'mfa-expired')
+  assert.equal(await f.status(''), 401)
+})
+
+test('audit storage failure reports its own safe error and issues no session', async t => {
+  const f = await fixture(t, { recordAudit: () => { throw new Error('private fixture detail') } })
+  const response = await f.post('/login', { password: env.SERVER_PASS })
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { error: 'audit-unavailable' })
+  assert.equal(response.headers.get('set-cookie'), null)
+  assert.equal(await f.status(''), 401)
 })

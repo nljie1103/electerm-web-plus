@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button, Input } from 'antd'
 import AltchaCaptcha from './altcha-captcha.jsx'
 import CloudCaptcha from './cloud-captcha.jsx'
+import IsolatedTestCaptcha from './isolated-test-captcha.jsx'
 import NativeCaptcha from './native-captcha.jsx'
 import TencentCaptcha from './tencent-captcha.jsx'
 import GeeTestCaptcha from './geetest-captcha.jsx'
@@ -41,7 +42,7 @@ const tianaiNames = {
 }
 const names = Object.fromEntries(providers.map(([id, en, cn]) => [id, [en, cn]]))
 
-export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels, mode, test = false, progress, allowRefresh = test }) {
+export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, onError, onRefresh, disabled, labels, mode, test = false, isolatedTest = false, progress, allowRefresh = test }) {
   const parts = captchaParts(challenge).map(p => progress?.replacements?.[answerKey(p)] || p)
   const independent = !!progress && challenge?.type === 'multiple'
   const [imageDraft, setImageDraft] = useState('')
@@ -86,7 +87,9 @@ export default function CaptchaGroup ({ challenge, answers, setAnswers, lang, on
                         )
                       : part.type === 'altcha'
                         ? <AltchaCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={() => error(answerKey(part))} />
-                        : part.type === 'tencent'
+                        : test && isolatedTest && ['tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(part.type)
+                          ? <IsolatedTestCaptcha challenge={part} lang={lang} mode={mode} disabled={disabled} verified={!!answers[answerKey(part)]} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />
+                          : part.type === 'tencent'
                           ? <TencentCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />
                           : part.type === 'geetest'
                             ? <GeeTestCaptcha challenge={part} lang={lang} disabled={disabled} onProof={proof => update(answerKey(part), proof)} onError={code => error(answerKey(part), code)} />

@@ -6,6 +6,7 @@ import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
 import { openSecurityStore, managedSecurityFields } from '../../../plus/security/store.js'
 import { ensureTianai } from '../../../plus/tianai/managed.js'
+import { captchaTestOrigin } from '../../../plus/captcha/test-origin.js'
 import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
@@ -31,6 +32,7 @@ import { configure as configureCssBus } from '../widgets/css-bus.js'
 
 export async function createApp () {
   assertSingleUserMode(process.env)
+  captchaTestOrigin(process.env)
   const loadedCount = applySystemCAsToGlobalAgent()
   if (loadedCount > 0) {
     log.info(`[TLS] loaded ${loadedCount} system CA certificate(s) into main process`)

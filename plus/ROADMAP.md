@@ -615,3 +615,13 @@ Baseline: Plus b3769adafa084272c0067f16ee6f98cf7de6ea9b and upstream 0ea304076f4
 - Update the strict native sidebar adapter for the 6.3.6 import change; keep anchor validation.
 - Local verification: 294/294 automated tests, all 274 prior test cases retained, full npm audit with zero reported vulnerabilities, frontend build, real loopback SSH in root and subpath, native security UI/ban countdown/audit/ALTCHA testing and login, old encrypted database fixture upgrade and integrity checks. No deleted tracked files.
 - Remaining limits: live commercial provider credentials, complete manual protocol/UI coverage, cross-platform/container acceptance and soak testing are not certified. The existing restricted member native UI limitations remain; the independent extension repository is not migrated in this change.
+
+
+## v6.3.6-plus.71 — Audit fixes (development prerelease)
+
+- REV-001: official SDKs are the default; administrators see a third-party script trust warning before testing. Isolated management testing is explicitly experimental and opt-in, with CSP sandbox, bounded typed proof messages and no privileged request bridge. Optional dedicated HTTPS origin; no extra container in the default deployment.
+- REV-002: explicitly report consumed CAPTCHA receipts on MFA/credential-queue cooldowns; discard stale client receipts and request a fresh challenge after the wait.
+- REV-003/004: share administrator/member refresh eligibility and MFA deadline rules, use adjacent member login arrow, expose server MFA remaining lifetime, clear expired challenges and return to password login without caching the password.
+- REV-005: cancel exact session-bound test requests on cancel, navigation, error and expiry; bounded cancellation markers prevent reordered generation from resurrecting a cancelled test.
+- REV-006: distinguish mail, audit, extension and generic service errors without exposing internal exception details.
+- Local verification of code 5062fe3: 312/312 unit tests, npm audit 0 reported vulnerabilities, production renderer build, three Chromium scripts (root, subpath, security) passed. Real isolated rendering: GeeTest displayed its widget, Tencent and Google failed to load their challenge; earlier Turnstile and hCaptcha rendering succeeded. No complete real commercial isolated proof validation was obtained. Commercial end-to-end verification, full browser mail-cooldown/MFA-expiry scenarios and clean image/production acceptance remain pending. Development prerelease only, not a production-stable certification. This change does not implement the separately documented native-member SFTP/AI/advanced bookmark gaps.

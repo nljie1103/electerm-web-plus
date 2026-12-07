@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, theme } from 'antd'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { ArrowRightOutlined } from '@ant-design/icons'
 import CaptchaGroup from './captcha-group.jsx'
 import useCaptchaVerification from './use-captcha-verification.js'
+import { canRefreshVerification, mfaExpiresAt } from './login-state.js'
 import { loginLang, loginText } from './login-i18n.js'
 
 const lang = loginLang()
@@ -44,6 +46,8 @@ async function request (path, body = {}) {
                 : t('Request failed. Refresh or contact the administrator.', '请求失败，请刷新或联系管理员。')))
     error.retryAfter = response.status === 429 ? Math.max(1, Math.min(86400, Number(response.headers.get('Retry-After')) || 1)) : 0
     error.status = response.status
+    error.code = detail.error
+    error.captchaConsumed = detail.captchaConsumed === true
     throw error
   }
   return response.status === 204 ? null : response.json()
@@ -65,6 +69,9 @@ function MemberLogin () {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [captchaLoadFailed, setCaptchaLoadFailed] = useState(false)
+  const mfaDeadline = useRef(0)
+  const refreshAfterCooldown = useRef(false)
   const [busy, setBusy] = useState(false)
   const [retryAt, setRetryAt] = useState(0)
   const [retrySeconds, setRetrySeconds] = useState(0)
@@ -79,15 +86,31 @@ function MemberLogin () {
   const submitting = useRef(false)
   const labels = loginText(lang)
   const refresh = async () => {
-    if (refreshing.current) return
+    if (refreshing.current || Date.now() < retryAt) return
     refreshing.current = true
     setLoading(true)
+    setCaptchaLoadFailed(false)
     setCaptcha(null)
     setAnswers({})
-    try { setCaptcha(await request('/captcha')) } catch (err) { setError(err.message) } finally { refreshing.current = false; setLoading(false) }
+    try { setCaptcha(await request('/captcha')) } catch (err) { setCaptchaLoadFailed(true); setError(err.message); if (err.retryAfter) setRetryAt(Date.now() + err.retryAfter * 1000) } finally { refreshing.current = false; setLoading(false) }
   }
   const progress = useCaptchaVerification(captcha, answers, setAnswers, () => {}, refresh, endpoint + '/captcha')
   useEffect(() => { refresh() }, [])
+  const canRefresh = canRefreshVerification({ loading, busy, retryAt, retrySeconds, loadFailed: captchaLoadFailed, failed: progress.failed, challenge: captcha })
+  const restart = expired => {
+    mfaDeadline.current = 0
+    setPending(null); setCode(''); setError(expired === true ? labels.mfaExpired : '')
+    if (Date.now() < retryAt) refreshAfterCooldown.current = true
+    else refresh()
+  }
+  useEffect(() => {
+    if (!pending || busy) return
+    const timer = setTimeout(() => restart(true), Math.max(0, mfaDeadline.current - Date.now()))
+    return () => clearTimeout(timer)
+  }, [pending, busy, retryAt])
+  useEffect(() => {
+    if (refreshAfterCooldown.current && !pending && !busy && !loading && retrySeconds === 0 && Date.now() >= retryAt) { refreshAfterCooldown.current = false; refresh() }
+  }, [retrySeconds, retryAt, pending, busy, loading])
   const ready = captcha && (captcha.type === 'none' || (progress.receipt && progress.expires > Date.now()))
   const submit = async event => {
     event.preventDefault()
@@ -107,6 +130,7 @@ function MemberLogin () {
       const result = await request('/login', pending ? { challengeId: pending, code } : { username, password, captchaId: captcha?.id, captchaReceipt: progress.receipt })
       setCode('')
       if (result.totp) {
+        mfaDeadline.current = mfaExpiresAt(result.expiresInMs)
         setPending(result.challengeId)
         setCaptcha(null)
         setAnswers({})
@@ -115,7 +139,9 @@ function MemberLogin () {
       setError(err.message)
       setCode('')
       if (err.retryAfter) setRetryAt(Date.now() + err.retryAfter * 1000)
-      if (!pending && !err.retryAfter) await refresh()
+      if (pending && err.code === 'member-challenge-expired') restart(true)
+      if (!pending && err.captchaConsumed) { setCaptcha(null); setAnswers({}); refreshAfterCooldown.current = true }
+      else if (!pending && !err.retryAfter) await refresh()
     } finally { submitting.current = false; setBusy(false) }
   }
   return (
@@ -129,17 +155,17 @@ function MemberLogin () {
           : (
             <>
               <Input aria-label={t('Username', '用户名')} placeholder={t('Username', '用户名')} name='username' autoComplete='username' maxLength={64} />
-              <Input.Password aria-label={t('Password', '密码')} placeholder={t('Password', '密码')} name='password' autoComplete='current-password' maxLength={1024} />
+              <Space.Compact block><Input.Password aria-label={t('Password', '密码')} placeholder={t('Password', '密码')} name='password' autoComplete='current-password' maxLength={1024} /><Button type='primary' htmlType='submit' icon={<ArrowRightOutlined />} aria-label={labels.signIn} loading={busy} disabled={retrySeconds > 0 || !ready} /></Space.Compact>
               {loading && <Spin size='small' />}
-              {captcha && captcha.type !== 'none' && <CaptchaGroup key={captcha.id} challenge={captcha} answers={answers} setAnswers={setAnswers} lang={lang} mode='dark' labels={labels} progress={progress} onError={() => setError(t('CAPTCHA failed. Retry.', '验证码加载失败，请重试。'))} onRefresh={refresh} allowRefresh={!loading && !busy} disabled={loading || busy} />}
+              {captcha && captcha.type !== 'none' && <CaptchaGroup key={captcha.id} challenge={captcha} answers={answers} setAnswers={setAnswers} lang={lang} mode='dark' labels={labels} progress={progress} onError={() => { setCaptchaLoadFailed(true); setError(t('CAPTCHA failed. Retry.', '验证码加载失败，请重试。')) }} onRefresh={refresh} allowRefresh={canRefresh} disabled={loading || busy} />}
               {captcha?.ipWhitelisted === true && <p className='member-muted'>{t('Trusted IP matched. Only your username and password are required.', '当前 IP 已命中白名单，仅需用户名和密码。')}</p>}
-              {!captcha && !loading && <Button onClick={refresh}>{t('Reload verification', '刷新验证')}</Button>}
+              {!captcha && canRefresh && <Button onClick={refresh}>{t('Reload verification', '刷新验证')}</Button>}
             </>
             )}
         {retrySeconds > 0 && <p role='status'>{t('Retry in ', '请等待 ') + retrySeconds + t(' seconds', ' 秒再试')}</p>}
         {error && <Alert type='error' showIcon message={error} />}
-        <Button type='primary' htmlType='submit' block loading={busy} disabled={retrySeconds > 0 || (pending ? !/^\d{6}$/.test(code) : !ready)}>{t('Sign in', '登录')}</Button>
-        {pending && <Button type='link' onClick={() => { setPending(null); setCode(''); setError(''); refresh() }}>{t('Back to password', '返回密码登录')}</Button>}
+        {pending && <Button type='primary' htmlType='submit' block loading={busy} disabled={retrySeconds > 0 || !/^\d{6}$/.test(code)}>{t('Sign in', '登录')}</Button>}
+        {pending && <Button type='link' disabled={busy} onClick={restart}>{t('Back to password', '返回密码登录')}</Button>}
         <a className='member-muted' href={window.et.url('/')}>{t('Administrator sign-in', '管理员登录')}</a>
       </form>
     </main>

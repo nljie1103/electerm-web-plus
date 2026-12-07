@@ -369,6 +369,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   function pendingResponse (id, entry, res) {
     res.status(202).json({
       challengeId: id,
+      expiresInMs: Math.max(0, entry.expires - Date.now()),
       email,
       totp,
       recovery: totp && typeof consumeRecoveryCode === 'function',
@@ -379,7 +380,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     if (!alternativeMfa || req.body?.mfaAction !== 'send-email') return res.sendStatus(400)
     const id = req.body?.challengeId
     const entry = pending.get(id)
-    if (!bound(entry, req, now) || !entry.ready) return res.sendStatus(401)
+    if (!bound(entry, req, now) || !entry.ready) return res.status(401).json({ error: 'mfa-expired' })
     if (entry.emailSent) return pendingResponse(id, entry, res)
     if (entry.sending || now - securityState.lastMail < minute) return res.set('Retry-After', '60').sendStatus(429)
     entry.sending = true
@@ -391,12 +392,12 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
       entry.code = code
       entry.emailSent = true
       return pendingResponse(id, entry, res)
-    } catch { return res.sendStatus(503) } finally { entry.sending = false }
+    } catch { return res.status(503).json({ error: 'email-unavailable' }) } finally { entry.sending = false }
   }
   async function start (req, res, now) {
     clean(pending, now)
     if (pending.size >= maxEntries || (email && !alternativeMfa && now - securityState.lastMail < minute)) {
-      res.set('Retry-After', '60').sendStatus(429)
+      res.set('Retry-After', '60').status(429).json({ error: 'mfa-rate-limited', captchaConsumed: true })
       return
     }
     const id = token()
@@ -410,11 +411,15 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         entry.ready = true
       } catch {
         pending.delete(id)
-        res.sendStatus(503)
+        res.status(503).json({ error: 'email-unavailable' })
         return
       }
     }
     pendingResponse(id, entry, res)
+  }
+  function hasPending (req, now) {
+    const entry = pending.get(req.body?.challengeId)
+    return !!(bound(entry, req, now) && entry.ready)
   }
   function verify (req, now) {
     const id = req.body?.challengeId
@@ -453,5 +458,5 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
     pending.delete(id)
     return true
   }
-  return { active, type, email, totp, challenge, verifyCaptcha, verifyCaptchaPart, start, verify, sendAlternativeEmail }
+  return { active, type, email, totp, challenge, verifyCaptcha, verifyCaptchaPart, start, hasPending, verify, sendAlternativeEmail }
 }

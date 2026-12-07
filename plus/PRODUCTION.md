@@ -25,3 +25,14 @@ Plus 新 Docker 部署默认启用书签与认证 profile 的 AES-256-GCM 静态
 默认每实例 64 条成员 SSH/SFTP 连接、每账户 4 条，可使用 PLUS_MAX_CONNECTIONS（1–256）和 PLUS_MAX_CONNECTIONS_PER_ACCOUNT（1–16）调整；提高限额必须先测量内存和文件描述符。密码哈希保持两个并发工作槽，有限排队（最多 128 等待，10 秒超时，单账户最多 2 个待处理请求），超限返回 429。重新提交需重新完成人机验证。不得取消保护。终端 Shell 权限等同远端账户本身权限，面板 SFTP 角色不是文件沙箱。SFTP 单文件 1 MiB。
 
 /healthz 为进程启动与 HTTP 存活探针，不代表远端 SSH、验证码供应商或全部数据库写入均正常。生产需额外监控 RSS、CPU、错误率、磁盘余量、连接成功率、证书及备份恢复；长期负载、ARM64、多副本、商业验证码真实联调尚需验收。
+
+
+## 实验性：可选独立商业验证码测试来源
+
+Google 官方 SDK 的 Worker 不兼容继承 opaque-origin 的 iframe。管理员后台默认使用厂商官方原生 SDK，开始测试前显示第三方脚本信任风险；只有显式选择“隔离测试（实验性）”才启用沙箱。腾讯、极验和 Google 隔离测试可使用同一个专用静态 HTTPS 来源，各自使用限定厂商资源的 CSP。此功能默认关闭，兼容性及真实验签未保证。正式登录仍使用原来的配置与 hostname 校验。默认部署不需要额外服务。
+
+- 主应用设置 `PUBLIC_ORIGIN=https://electerm.example.org` 和 `PLUS_CAPTCHA_TEST_ORIGIN=https://captcha.example.net`。两个 hostname 必须不同，不允许仅改端口。
+- Compose 部署可设置上述两个主应用环境变量后执行 `docker compose --profile captcha-test up -d --build`，再为独立端口配置 HTTPS 反向代理。也可在独立进程或独立容器运行 `node plus/captcha/test-host.js`，设置 `CAPTCHA_TEST_PARENT_ORIGIN=https://electerm.example.org`、`CAPTCHA_TEST_PUBLIC_ORIGIN=https://captcha.example.net`、`CAPTCHA_TEST_PORT=5579`。通过独立 HTTPS 反向代理访问；容器部署时设置 `CAPTCHA_TEST_BIND=0.0.0.0`，仅将端口映射到宿主机回环。
+- 静态进程仅需要已构建的 test-frame.html 和 test-frame.js（默认 dist/assets/plus-captcha，可通过 CAPTCHA_TEST_ASSETS 指定）。不要传入主应用环境变量、密码、厂商密钥或挂载 /state；不得将该 hostname 代理到主应用。
+- 在相应厂商控制台授权专用测试 hostname（Google 使用原 Checkbox 密钥允许域名）。仅显式选择高级隔离测试时核验专用 hostname，原生后台测试与正式登录严格核验 RECAPTCHA_HOSTNAME。没有配置专用来源时，高级模式仍保留 opaque-origin 测试框架；高级模式不会自动回退原生方式。原生测试结束后建议刷新整个网页，切换隔离模式之前必须刷新，避免残留第三方脚本。
+- 独立静态框架仅对指定管理员 origin 开放嵌入；它与应用不共享 hostname、会话或 API。各页面仅允许对应厂商资源；不提供转发接口。实验性隔离测试不承诺真实验签成功；默认原生模式的真实验收仍须独立完成。

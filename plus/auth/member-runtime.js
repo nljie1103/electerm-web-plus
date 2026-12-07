@@ -204,11 +204,11 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     let account
     // Bound queued credentials globally and per source; do not weaken the
     // existing CAPTCHA and failure backoff when draining the queue.
-    if ((loginPending.get(ip) || 0) >= 128 || (!loginPending.has(ip) && loginPending.size >= 256)) return res.set('Retry-After', '2').sendStatus(429)
+    if ((loginPending.get(ip) || 0) >= 128 || (!loginPending.has(ip) && loginPending.size >= 256)) return res.set('Retry-After', '2').status(429).json({ error: 'member-login-busy', captchaConsumed: !bypassIp && engine.type !== 'none' })
     loginPending.set(ip, (loginPending.get(ip) || 0) + 1)
     try {
       account = await accounts.authenticate(req.body.username, req.body.password, () => !res.destroyed && enabled && generation === epoch && !(failures.get(ip)?.retry > Date.now()))
-    } catch { return res.set('Retry-After', '2').sendStatus(429) } finally {
+    } catch { return res.set('Retry-After', '2').status(429).json({ error: 'member-login-busy', captchaConsumed: !bypassIp && engine.type !== 'none' }) } finally {
       const count = loginPending.get(ip) - 1
       if (count) loginPending.set(ip, count)
       else loginPending.delete(ip)
@@ -222,12 +222,12 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       return issue(req, res, sessions, account, bypassIp)
     }
     if (factors.has(account.id)) {
-      if (pending.size >= 1024) return res.sendStatus(429)
+      if (pending.size >= 1024) return res.set('Retry-After', '2').status(429).json({ error: 'member-login-busy', captchaConsumed: engine.type !== 'none' })
       const browser = getCookie(req, challengeCookie) || token()
       res.cookie(challengeCookie, browser, { ...options(req), maxAge: 5 * minute })
       const challengeId = token()
       pending.set(challengeId, { account, origin: req.headers.origin, ip, browser, expires: now + 5 * minute })
-      return res.json({ totp: true, challengeId })
+      return res.json({ totp: true, challengeId, expiresInMs: Math.max(0, now + 5 * minute - Date.now()) })
     }
     if (requireTotp()) return res.status(409).json({ error: 'totp-enrollment-required' })
     failures.delete(ip)

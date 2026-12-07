@@ -1,12 +1,13 @@
 services:
   electerm:
     build: .
-    image: electerm-web-plus:6.3.6-plus.70
+    image: electerm-web-plus:6.3.6-plus.71
     restart: unless-stopped
     init: true
     environment:
       SERVER_PASS: "${SERVER_PASS:?Set a strong administrator password}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set the public HTTPS origin}"
+      PLUS_CAPTCHA_TEST_ORIGIN: "${PLUS_CAPTCHA_TEST_ORIGIN:-}"
     ports:
       - "127.0.0.1:5577:5577"
     volumes:
@@ -16,5 +17,30 @@ services:
     mem_limit: 1g
     pids_limit: 256
     stop_grace_period: 15s
+  captcha-test-renderer:
+    profiles: [captcha-test]
+    image: electerm-web-plus:6.3.6-plus.71
+    command: ["node", "plus/captcha/test-host.js"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    environment:
+      CAPTCHA_TEST_PARENT_ORIGIN: "${PUBLIC_ORIGIN}"
+      CAPTCHA_TEST_PUBLIC_ORIGIN: "${PLUS_CAPTCHA_TEST_ORIGIN:-}"
+      CAPTCHA_TEST_BIND: "0.0.0.0"
+      CAPTCHA_TEST_PORT: "5579"
+    ports:
+      - "127.0.0.1:5579:5579"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    pids_limit: 32
+    tmpfs:
+      - /state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5579/plus-captcha/test-frame.html').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 volumes:
   electerm_state:

@@ -1,5 +1,6 @@
 import { ensureTianai, tianaiStatus, isExternalTianai } from '../tianai/managed.js'
 import { loginGuardPolicy } from './login-guard.js'
+import { captchaTestEnvironment } from '../captcha/test-origin.js'
 import { parseCaptchaTypes } from '../captcha/types.js'
 import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
@@ -41,6 +42,13 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   // Separate provider cooldowns, plus a bounded aggregate budget. A test
   // cannot interfere with login or another administrator browser's test.
   const captchaTests = new Map()
+  // A cancellation can arrive before its generation request (pagehide,
+  // network reordering). Retain only bounded, short-lived request markers.
+  const cancelledTests = new Map()
+  const cancellationKey = (binding, body) => binding + ':' + body.revision + ':' + body.requestId
+  const cleanCancelledTests = now => {
+    for (const [key, expires] of cancelledTests) if (expires <= now) cancelledTests.delete(key)
+  }
   const lastCaptchaTests = new Map()
   const testRequests = []
   let generatingTests = 0
@@ -62,13 +70,17 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   app.post(testPath + '/challenge', auth.requireManagementSession, async (req, res) => {
     if (!bootstrapEnv || !req.is('application/json')) return testError(res, 415, 'invalid-test-request')
     const body = req.body
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['revision', 'provider'].includes(key)) ||
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['revision', 'provider', 'requestId', 'mode'].includes(key)) ||
       !Number.isSafeInteger(body.revision) || body.revision < 0 ||
+      (body.mode !== undefined && !['native', 'isolated'].includes(body.mode)) ||
+      (body.requestId !== undefined && (typeof body.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(body.requestId))) ||
       (body.provider !== undefined && !['image', 'altcha', 'tianai', 'tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(body.provider))) return testError(res, 400, 'invalid-test-request')
     const now = Date.now()
     for (const [key, entry] of captchaTests) if (entry.expires <= now) captchaTests.delete(key)
     while (testRequests.length && testRequests[0] <= now - 60000) testRequests.shift()
     const binding = cookieBinding(req)
+    cleanCancelledTests(now)
+    if (body.requestId && cancelledTests.has(cancellationKey(binding, body))) return testError(res, 409, 'test-expired')
     if (captchaTests.get(binding)?.generating || generatingTests >= 4) return rateLimited(res, 1000)
     if (testRequests.length >= 30) return rateLimited(res, testRequests[0] + 60000 - now)
     if (!captchaTests.has(binding) && captchaTests.size >= 64) return rateLimited(res, 2000)
@@ -97,12 +109,12 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     testRequests.push(now)
     let mfa
     try {
-      mfa = createCaptchaTest(effective)
+      mfa = createCaptchaTest(types.includes('recaptcha') ? captchaTestEnvironment(effective, body.mode) : effective)
     } catch {
       const missing = types.flatMap(type => commercialFields[type] || []).filter(key => !String(effective[key] || '').trim())
       return testError(res, 400, missing.length ? 'test-config-missing' : 'test-config-invalid', { ...(missing.length ? { fields: missing } : {}) })
     }
-    const entry = { mfa, revision: body.revision, binding, expires: now + 120000, generating: true }
+    const entry = { mfa, revision: body.revision, requestId: body.requestId, binding, expires: now + 120000, generating: true }
     captchaTests.set(binding, entry)
     generatingTests++
     try {
@@ -115,15 +127,30 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       if (captchaTests.get(binding) === entry && res.statusCode !== 200) captchaTests.delete(binding)
     }
   })
+  app.post(testPath + '/cancel', auth.requireManagementSession, (req, res) => {
+    const body = req.body
+    if (!req.is('application/json') || !body || Object.keys(body).length !== 2 ||
+        !Number.isSafeInteger(body.revision) || typeof body.requestId !== 'string' ||
+        !/^[a-f0-9]{32}$/.test(body.requestId)) return testError(res, 400, 'invalid-test-request')
+    const binding = cookieBinding(req)
+    const entry = captchaTests.get(binding)
+    if (entry?.requestId === body.requestId && entry.revision === body.revision) captchaTests.delete(binding)
+    const now = Date.now()
+    cleanCancelledTests(now)
+    if (cancelledTests.size >= 256) cancelledTests.delete(cancelledTests.keys().next().value)
+    cancelledTests.set(cancellationKey(binding, body), now + 120000)
+    return res.sendStatus(204)
+  })
   app.post(testPath + '/verify', auth.requireManagementSession, async (req, res) => {
     if (!req.is('application/json')) return testError(res, 415, 'invalid-test-request')
     const body = req.body
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 3 ||
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['revision', 'requestId', 'captchaId', 'captchaAnswer'].includes(key)) ||
+      (body.requestId !== undefined && (typeof body.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(body.requestId))) ||
       !Object.hasOwn(body, 'captchaId') || !Object.hasOwn(body, 'captchaAnswer') ||
       !Number.isSafeInteger(body.revision)) return testError(res, 400, 'invalid-test-request')
     const binding = cookieBinding(req)
     const entry = captchaTests.get(binding)
-    if (!entry || entry.generating || entry.expires <= Date.now() || entry.revision !== body.revision) return testError(res, 409, 'test-expired')
+    if (!entry || entry.generating || entry.expires <= Date.now() || entry.revision !== body.revision || entry.requestId !== body.requestId) return testError(res, 409, 'test-expired')
     // Consume before asynchronous verification; a test never creates a login session.
     captchaTests.delete(binding)
     let store

@@ -21,6 +21,7 @@ import UiTheme from '../electerm-react/components/main/ui-theme'
 import LoginSceneBoundary from './login-scene-boundary.jsx'
 import CaptchaGroup from './captcha-group.jsx'
 import useCaptchaVerification from './use-captcha-verification.js'
+import { canRefreshVerification, mfaExpiresAt } from './login-state.js'
 import { loginLang, loginText, setLoginLang } from './login-i18n'
 import { defaultTheme, defaultThemeLight } from '../electerm-react/common/theme-defaults'
 import './web-login.styl'
@@ -122,10 +123,12 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   const passwordInput = useRef(null)
   const submitting = useRef(false)
   const refreshing = useRef(false)
+  const refreshAfterCooldown = useRef(false)
+  const mfaDeadline = useRef(0)
 
   const t = loginText(lang)
   const captchaProgress = useCaptchaVerification(captcha, captchaAnswer, setCaptchaAnswer, () => {}, () => refreshCaptcha(true))
-  const canRefresh = !captchaLoading && Date.now() >= retryAt && retrySeconds === 0 && (captchaLoadFailed || captchaProgress.failed || !captcha)
+  const canRefresh = canRefreshVerification({ loading: captchaLoading, busy: logining, retryAt, retrySeconds, loadFailed: captchaLoadFailed, failed: captchaProgress.failed, challenge: captcha })
   useEffect(() => {
     const tick = () => setRetrySeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))
     tick()
@@ -192,15 +195,31 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
     if (authChecked && !logined && window.et.authEnabled && !window.et.memberNativePreview && store.hasLoginForm === false) refreshCaptcha(true)
   }, [authChecked, logined, store.hasLoginForm])
 
-  const restart = () => {
+  useEffect(() => {
+    if (refreshAfterCooldown.current && !pending && !logining && !captchaLoading && retrySeconds === 0 && Date.now() >= retryAt) {
+      refreshAfterCooldown.current = false
+      refreshCaptcha(true)
+    }
+  }, [retrySeconds, retryAt, pending, logining, captchaLoading])
+
+  const restart = (expired = false) => {
+    mfaDeadline.current = 0
     setPending(null)
     setMfaMethod('totp')
     setPasswordVisible(false)
     setEmailCode('')
     setTotpCode('')
-    setError('')
-    refreshCaptcha(true)
+    setError(expired === true ? 'mfaExpired' : '')
+    if (Date.now() < retryAt) refreshAfterCooldown.current = true
+    else refreshCaptcha(true)
   }
+
+  useEffect(() => {
+    if (!pending || logining) return
+    const expire = () => restart(true)
+    const timer = setTimeout(expire, Math.max(0, mfaDeadline.current - Date.now()))
+    return () => clearTimeout(timer)
+  }, [pending, logining, retryAt])
 
   const requestEmail = async () => {
     if (!alternative || !pending || submitting.current || Date.now() < retryAt) return
@@ -208,9 +227,13 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
     setError('')
     try {
       const result = await store.login({ challengeId: pending.challengeId, mfaAction: 'send-email' })
-      if (result && typeof result === 'object') setPending(result)
+      if (result && typeof result === 'object') {
+        mfaDeadline.current = mfaExpiresAt(result.expiresInMs)
+        setPending(result)
+      }
       else {
-        setError(result || 'loginFailed')
+        if (result === 'mfaExpired') restart(true)
+        else setError(result || 'loginFailed')
         if (result === 'tooManyAttempts') setRetryAt(Date.now() + (store.loginRetryAfter || 1) * 1000)
       }
     } finally { submitting.current = false }
@@ -235,6 +258,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
         ? { challengeId: pending.challengeId, emailCode, totpCode, ...(alternative ? { mfaMethod } : {}) }
         : { password, captchaId: captcha?.id, captchaReceipt: captchaProgress.receipt })
       if (result && typeof result === 'object') {
+        mfaDeadline.current = mfaExpiresAt(result.expiresInMs)
         setPending(result)
         setMfaMethod('totp')
         setPasswordVisible(false)
@@ -243,6 +267,13 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
       } else if (result) {
         setError(result)
         if (result === 'tooManyAttempts') setRetryAt(Date.now() + (store.loginRetryAfter || 1) * 1000)
+        if (!pending && result === 'tooManyAttempts' && store.loginCaptchaConsumed) {
+          setCaptcha(null)
+          setCaptchaAnswer({})
+          refreshAfterCooldown.current = true
+        }
+        if (pending && result === 'mfaExpired') restart(true)
+        if (pending && result === 'incorrectMfa') { setEmailCode(''); setTotpCode('') }
         if (!pending && ['incorrectPassword', 'incorrectCaptcha'].includes(result)) {
           // The verified challenge was consumed (or is invalid). Request one
           // replacement immediately, subject to the existing server limits.

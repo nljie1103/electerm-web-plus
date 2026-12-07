@@ -225,7 +225,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     try {
       if (loginExtension) {
         const verdict = await verifyExtension(req, res)
-        if (verdict === interrupted && !res.headersSent && !res.destroyed) return res.sendStatus(503)
+        if (verdict === interrupted && !res.headersSent && !res.destroyed) return res.status(503).json({ error: 'extension-unavailable' })
         if (res.headersSent && res.statusCode !== 401 && verdict !== false) return
         if (verdict !== true || res.headersSent || res.destroyed) {
           const failed = Date.now()
@@ -236,7 +236,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
           return
         }
         if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
-        if (!audit('login-success')) return res.sendStatus(503)
+        if (!audit('login-success')) return res.status(503).json({ error: 'audit-unavailable' })
         entry.count = 0
       } else {
         if (req.body?.mfaAction !== undefined) return await current.sendAlternativeEmail(req, res, now)
@@ -245,7 +245,9 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
         // Keep the same failure counters and consume each verified receipt once.
         let failure
         if (completing) {
-          if (!(current.email || current.totp) || !current.verify(req, now)) failure = 'mfa-invalid'
+          if (!(current.email || current.totp)) failure = 'mfa-invalid'
+          else if (!current.hasPending(req, now)) failure = 'mfa-expired'
+          else if (!current.verify(req, now)) failure = 'mfa-invalid'
         } else if (!bypassIp && !await current.verifyCaptcha(req, now)) {
           failure = 'captcha-invalid'
         } else if (typeof supplied !== 'string' || !timingSafeEqual(password, digest(supplied))) {
@@ -265,7 +267,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
           return res.status(401).json({ error: failure })
         }
         if (!completing && !bypassIp && (current.email || current.totp)) return await current.start(req, res, now)
-        if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.sendStatus(503)
+        if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.status(503).json({ error: 'audit-unavailable' })
         entry.count = 0
 
       }

@@ -1,3 +1,4 @@
+import { loginServiceError } from '../simple-auth/login-state.js'
 import { memberRequest } from './member-native-bridge.js'
 import Fetch from '../electerm-react/common/fetch.jsx'
 import { initWsCommon } from '../electerm-react/common/fetch-from-server.js'
@@ -41,6 +42,7 @@ export default Store => {
     const { store } = window
     store.logining = true
     store.loginRetryAfter = 0
+    store.loginCaptchaConsumed = false
     try {
       const res = await window.fetch(window.et.url('/api/login'), {
         method: 'POST',
@@ -48,13 +50,18 @@ export default Store => {
         body: JSON.stringify(typeof credentials === 'string' ? { password: credentials } : credentials)
       })
       if (res.status === 202) return await res.json()
-      if (res.status === 503) return 'emailUnavailable'
+      if (res.status === 503) {
+        const detail = await res.json().catch(() => null)
+        return loginServiceError(detail?.error)
+      }
       if (res.status === 401) {
         const detail = await res.json().catch(() => null)
-        const messages = { 'password-invalid': 'incorrectPassword', 'captcha-invalid': 'incorrectCaptcha', 'mfa-invalid': 'incorrectMfa' }
+        const messages = { 'password-invalid': 'incorrectPassword', 'captcha-invalid': 'incorrectCaptcha', 'mfa-invalid': 'incorrectMfa', 'mfa-expired': 'mfaExpired' }
         return Object.hasOwn(messages, detail?.error) ? messages[detail.error] : store.hasLoginForm ? 'incorrectPassword' : credentials?.challengeId ? 'incorrectMfa' : 'loginFailed'
       }
       if (res.status === 429) {
+        const detail = await res.json().catch(() => null)
+        store.loginCaptchaConsumed = detail?.captchaConsumed === true
         store.loginRetryAfter = Math.max(1, Math.min(86400, Number(res.headers.get('Retry-After')) || 1))
         return 'tooManyAttempts'
       }

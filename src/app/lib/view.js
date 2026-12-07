@@ -13,6 +13,7 @@ import {
   cwd,
   basePath
 } from '../common/runtime-constants.js'
+import { captchaTestOrigin } from '../../../plus/captcha/test-origin.js'
 import { bp } from '../server/base-path.js'
 import { migrationNotice } from './fancy-console.js'
 import fsFunctions from '../common/fs-functions.js'
@@ -104,6 +105,7 @@ export async function index (req, res) {
     isWebApp: true,
     captchaType: process.env.CAPTCHA_TYPE || 'none',
     authEnabled: !!process.env.ENABLE_AUTH,
+    captchaTestOrigin: captchaTestOrigin(process.env),
     memberModeEnabled: res.locals.memberModeEnabled === true,
     plusSecuritySettings: !!process.env.ENABLE_AUTH && !!process.env.PLUS_SECURITY_DIR && process.env.PLUS_SECURITY_RECOVERY !== '1',
     disableUpgradeCheck: true,

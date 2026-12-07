@@ -2,7 +2,7 @@
 
 登录保护启用后，在环境变量或登录安全设置中选择验证码类型。默认保留原版行为。
 所有启用的验证码均须由服务端验证通过；供应商不可用、票据错误或重复使用时拒绝登录。
-天爱使用不具备同源权限的独立 iframe；腾讯、极验、Turnstile、hCaptcha 和 reCAPTCHA 在登录页及测试区直接使用官方原生组件，需信任供应商脚本，不构成安全隔离边界。
+天爱使用不具备同源权限的独立 iframe；腾讯、极验、Turnstile、hCaptcha 和 reCAPTCHA 在登录页仍直接使用官方原生组件，需信任供应商脚本。管理员后台商业验证码测试使用独立的 opaque-origin iframe，CSP sandbox 与 iframe 属性同时约束，不向测试页面传递管理会话或密钥，只接收该测试的公开证明，再由父页面调用原有服务端核验。
 商业服务申请与密钥获取见[商业验证码申请教程](COMMERCIAL.md)。
 
 | 提供商 | 配置字段 | 验证方式 |
@@ -37,7 +37,7 @@ Turnstile 配置 TURNSTILE_SITE_KEY、TURNSTILE_SECRET_KEY、TURNSTILE_HOSTNAME
 官方文档：https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 
 注意：Chromium 实测官方 Turnstile 脚本在 opaque-origin iframe 中读取顶层 URL 时
-抛出 SecurityError。启用 Turnstile 后直接渲染官方组件，必须信任官方 Cloudflare 脚本，与常规官方接入一致。
+抛出 SecurityError。登录页仍直接渲染官方组件，必须信任官方 Cloudflare 脚本，与常规官方接入一致。新版后台测试隔离边界不可因供应商兼容问题而放宽；真实 Turnstile 后台测试必须重新专项验收，通过前不得宣称稳定支持。
 天爱的 opaque-origin 隔离保持不变。腾讯与极验采用官方原生网页组件。
 官方 dummy widget + Siteverify 测试可通过，但 dummy 响应不含真实 action/cdata；
 因此正式登录配置禁止使用 dummy keys，必须用真实凭据和部署域名验收。
@@ -67,7 +67,7 @@ ALTCHA 使用官方 widget 3.8.0 与 altcha-lib 2.10.0，完全本地部署，
 hCaptcha 使用官方组件与 Siteverify，配置 HCAPTCHA_SITE_KEY 和 HCAPTCHA_SECRET_KEY，
 密钥不返回浏览器。请使用真实站点密钥并在 hCaptcha 后台配置域名白名单。
 服务端校验时提交预期 sitekey，并拒绝错误、重复及过期票据。
-hCaptcha 与 Turnstile 直接渲染官方组件，不构成安全隔离边界。
+hCaptcha 与 Turnstile 在登录页直接渲染官方组件，不构成安全隔离边界；后台测试使用独立沙箱，真实域名兼容性需重新验收。
 官方文档：https://docs.hcaptcha.com/ 。真实账户与域名需联调。
 
 旧基础 slider 类型及 node-puzzle、@napi-rs/canvas 已删除，不提供兼容迁移。
@@ -85,7 +85,7 @@ Google Cloud 项目启用 reCAPTCHA Enterprise API，建立真实网站 checkbox
 额度用尽、服务不可用、低分、缺失评分、重复票据均拒绝登录，不回退旧 SiteVerify。
 免费额度每月 10000 次评估（官方按组织累计），超额须开通结算；
 不启用结算时超额返回错误。注意新站评分可能需要调优。
-直接渲染官方组件不构成安全隔离边界；必须信任 Google 官方脚本。
+登录页直接渲染官方组件不构成安全隔离边界；必须信任 Google 官方脚本。后台测试使用独立沙箱，真实验签仍待验收。
 官方文档：https://docs.cloud.google.com/recaptcha/docs/create-assessment-website
 真实凭据与部署域名需完成上线验收。
 
@@ -134,7 +134,7 @@ Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure；后台操作只
 
 ## 验证码界面
 
-登录页直接展示字符图片、ALTCHA、天爱及嵌入式平台原生组件；腾讯直接显示官方嵌入式挑战，极验使用官方 popup 模式显示原生验证入口。成功登录后若曾加载嵌入式商业 SDK，则重新加载页面，结束登录页脚本生命周期。后台独立测试仍需完成服务端核验。所有服务端校验、票据时限、组合策略、重放限制保持不变。
+登录页直接展示字符图片、ALTCHA、天爱及嵌入式平台原生组件；腾讯直接显示官方嵌入式挑战，极验使用官方 popup 模式显示原生验证入口。成功登录后若曾加载嵌入式商业 SDK，则重新加载页面，结束登录页脚本生命周期。后台独立测试仍需完成服务端核验；取消、离开设置页或过期会使对应测试请求失效。所有服务端校验、票据时限、组合策略、重放限制保持不变。
 
 ## 登录前即时核验
 
@@ -166,3 +166,7 @@ Cookie 为 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure；后台操作只
 ### 页面刷新与核验状态
 
 重新请求登录挑战时，服务端撤销同一浏览器尚未提交登录的已核验批次（包括部分通过和正在核验的批次），不重新返回旧登录凭证。尚未核验的挑战仍允许复用，以减少重复生成；单项失败/过期重试不改变其他已核验状态，生成限流仍生效。多个标签页共用浏览器 Cookie 时，重新进入登录页也会撤销旧标签页的已核验批次。
+
+## .71 后台商业验证码测试策略
+
+默认采用官方原生 SDK，与登录页面使用相同的组件；管理界面在启动商业测试前显示第三方脚本信任风险。原生脚本在已认证网页内运行，可能使用当前会话的权限，测试完成后建议刷新整个页面。隔离测试为每次测试可选的实验性模式，已运行原生脚本的页面必须刷新后才能选择隔离测试。高级模式不自动回退至原生；腾讯、极验和 Google 可选独立 hostname 的无状态静态渲染服务（见 ../PRODUCTION.md）。默认模式不要求额外容器或域名。正式登录和后台测试分别保持原有服务端核验、限流、会话绑定、域名校验、一次性凭证与取消保护。隔离模式是实验性功能：不承诺全部厂商兼容或真实验签成功。默认原生模式与核心安全功能的发布验收独立于实验性功能。

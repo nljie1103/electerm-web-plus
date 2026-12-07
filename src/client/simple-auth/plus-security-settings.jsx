@@ -20,12 +20,31 @@ export default function SecuritySettings () {
   const [auditEntries, setAuditEntries] = useState(null)
   const [captchaTest, setCaptchaTest] = useState(null)
   const [testProvider, setTestProvider] = useState('')
+  const [testMode, setTestMode] = useState('native')
+  const [nativeTestStarted, setNativeTestStarted] = useState(!!window.__plusNativeCaptchaLoaded)
   const [testMessage, setTestMessage] = useState(null)
   const [captchaProof, setCaptchaProof] = useState({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
   const pending = useRef(false)
-  const clearCaptchaTest = () => { setCaptchaTest(null); setCaptchaProof({}) }
+  const activeTest = useRef(null)
+  const sendTestCancellation = current => {
+    if (!current) return
+    return window.fetch(window.et.url('/api/plus/security-settings/captcha-test/cancel'), {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', keepalive: true,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(current)
+    }).catch(() => {})
+  }
+  const cancelTest = () => {
+    const current = activeTest.current
+    activeTest.current = null
+    sendTestCancellation(current)
+  }
+  const clearCaptchaTest = (cancel = true) => {
+    if (cancel !== false) cancelTest()
+    else activeTest.current = null
+    setCaptchaTest(null); setCaptchaProof({})
+  }
   const clearDraft = () => { setTestMessage(null); setEmailEnrollment(null); setEmailProof(''); setChooseMfa(false); setRevealed(null); setPatch({}); setTotpProof(''); setShowManualSecret(false); clearCaptchaTest() }
   let enrollmentUri = ''
   if (patch.TOTP_SECRET && patch.ENABLE_TOTP !== '0') {
@@ -65,7 +84,17 @@ export default function SecuritySettings () {
   // Leaving the tab discards unsaved drafts and one-time recovery codes.
   useEffect(() => {
     run(load)
+    window.addEventListener('pagehide', cancelTest)
+    return () => { window.removeEventListener('pagehide', cancelTest); cancelTest() }
   }, [])
+  useEffect(() => {
+    if (!captchaTest) return
+    const timer = setTimeout(() => {
+      clearCaptchaTest()
+      setTestMessage({ type: 'error', text: t('Test challenge expired. Start a new test.', '测试验证码已过期，请重新测试。') })
+    }, Math.min(120000, Math.max(0, captchaTest.expiresInMs ?? 120000)))
+    return () => clearTimeout(timer)
+  }, [captchaTest])
   useEffect(() => {
     if (!revealed) return
     const timer = setTimeout(() => setRevealed(null), 30000)
@@ -89,6 +118,8 @@ export default function SecuritySettings () {
   const whitelistEntries = (policy.IP_WHITELIST || '').split(',').filter(Boolean)
   const ipSourceReady = data?.ipWhitelist?.source !== 'disabled' && !!data?.ipWhitelist
   const selectedProviders = (policy.CAPTCHA_TYPE || 'none').split(',').filter(p => p !== 'none')
+  const commercialTest = (testProvider ? [testProvider] : (data?.policy?.CAPTCHA_TYPE || 'none').split(',')).some(p => ['tencent', 'geetest', 'turnstile', 'hcaptcha', 'recaptcha'].includes(p))
+  const isolationNeedsReload = testMode === 'isolated' && commercialTest && (nativeTestStarted || !!window.__plusNativeCaptchaLoaded)
   const selectedTianai = (policy.TIANAI_TYPE ?? 'SLIDER').split(',').filter(Boolean)
   const invalidTianai = !selectedTianai.length
   const bothFactors = policy.ENABLE_EMAIL_2FA === '1' && policy.ENABLE_TOTP === '1'
@@ -315,27 +346,42 @@ export default function SecuritySettings () {
     setTestMessage({ type: 'error', text: errors[detail?.error] || (verifying && response.status === 401 ? errors['test-proof-rejected'] : fallback) })
   }
   const beginCaptchaTest = () => run(async () => {
+    if (isolationNeedsReload) return
+    const mode = testMode
     clearCaptchaTest()
     setTestMessage(null)
+    const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+    const current = { revision: data.revision, requestId }
+    activeTest.current = current
     try {
-      const response = await request(url + '/captcha-test/challenge', 'POST', { revision: data.revision, ...(testProvider ? { provider: testProvider } : {}) })
-      if (!response.ok) return captchaTestFailure(response)
+      const response = await request(url + '/captcha-test/challenge', 'POST', { ...current, mode, ...(testProvider ? { provider: testProvider } : {}) })
+      if (activeTest.current !== current) { sendTestCancellation(current); return }
+      if (!response.ok) { activeTest.current = null; return captchaTestFailure(response) }
       const challenge = await response.json()
-      setCaptchaTest({ ...challenge, revision: data.revision })
+      if (activeTest.current === current) {
+        if (mode === 'native' && commercialTest) setNativeTestStarted(true)
+        setCaptchaTest({ ...challenge, revision: data.revision, testMode: mode })
+      } else sendTestCancellation(current)
     } catch {
-      setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
+      sendTestCancellation(current)
+      if (activeTest.current === current) {
+        activeTest.current = null
+        setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
+      }
     }
   })
   const verifyCaptchaTest = () => run(async () => {
     const challenge = captchaTest
     const proof = captchaProof
-    clearCaptchaTest()
+    const current = activeTest.current
+    clearCaptchaTest(false)
     setTestMessage(null)
     try {
-      const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
+      const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, requestId: current?.requestId, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
       if (!response.ok) return captchaTestFailure(response, true)
       setTestMessage({ type: 'success', text: t('Provider server verified the CAPTCHA. Current configuration tested.', '提供商服务端验证通过，已测试当前配置。') })
     } catch {
+      sendTestCancellation(current)
       setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
     }
   })
@@ -348,6 +394,12 @@ export default function SecuritySettings () {
       'invalid-data': t('Provider rejected request data. Check the site key and permitted domain.', '平台拒绝请求数据，请核对站点密钥、域名白名单。'),
       'network-error': t('Provider network error.', '验证码平台网络连接失败。'),
       'rate-limited': t('Provider rate limited. Retry later.', '验证码平台限流，请稍后再试。'),
+      'isolated-origin-unsupported': t('This provider cannot initialize inside the isolated test frame. No unsafe fallback was used.', '该厂商暂不兼容当前安全测试框架。Google 测试可配置独立 HTTPS 验证码服务，未回退到管理员页面加载方式。'),
+      'geetest-widget-error': t('GeeTest challenge initialization failed. Check the key, permitted domain and network.', '极验挑战初始化失败，请检查密钥、域名白名单与网络。'),
+      'sdk-timeout': t('Provider SDK initialization timed out. Retry the test.', '验证码 SDK 初始化超时，请重新测试。'),
+      'sdk-unavailable': t('Provider SDK could not load. Check network connectivity.', '验证码 SDK 加载失败，请检查网络。'),
+      'challenge-closed': t('The verification was closed. Start a new test.', '验证已关闭，请重新测试。'),
+      'challenge-expired': t('Verification expired. Start a new test.', '验证已过期，请重新测试。'),
       'challenge-error': t('Provider challenge failed. Check the platform configuration.', '验证码挑战加载失败，请检查平台配置。')
     }
     const tencentCode = typeof code === 'string' && /^tencent-10[0-9]{2}$/.test(code) ? code.slice(8) : ''
@@ -483,13 +535,26 @@ export default function SecuritySettings () {
                 <p className='plus-security-muted'>{t('Configured means values are present, not that verification succeeded. Host environment secrets remain hidden.', '字段齐全仅表示已填写，不代表验证成功。启动环境中的密钥不通过网页显示。')}</p>
                 <Space wrap>
                   <Select aria-label={t('Provider to test', '测试验证码平台')} value={testProvider} disabled={busy || !!captchaTest} style={{ minWidth: 210 }} onChange={value => { setTestProvider(value); setTestMessage(null) }} options={[{ value: '', label: t('Current login combination', '当前登录组合') }, ...providers.map(([value, en, cn]) => ({ value, label: t(en, cn) }))]} />
-                  <Button disabled={busy || dirty || !!captchaTest} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
+                  <Button disabled={busy || dirty || !!captchaTest || isolationNeedsReload} onClick={beginCaptchaTest}>{t('Test saved CAPTCHA', '测试已保存验证码')}</Button>
                 </Space>
-                {testMessage && <Alert type={testMessage.type} message={testMessage.text} showIcon />}
+                {commercialTest && (
+                  <div className='plus-security-subsection'>
+                    <h4>{t('Commercial CAPTCHA test mode', '商业验证码测试模式')}</h4>
+                    <Radio.Group aria-label={t('Commercial CAPTCHA test mode', '商业验证码测试模式')} disabled={busy || !!captchaTest} value={testMode} onChange={e => { setTestMode(e.target.value); setTestMessage(null) }}>
+                      <Radio value='native'>{t('Official native SDK (default)', '官方原生 SDK（默认）')}</Radio>
+                      <Radio value='isolated'>{t('Isolated test (experimental)', '隔离测试（实验性）')}</Radio>
+                    </Radio.Group>
+                    {testMode === 'native'
+                      ? <Alert type='warning' showIcon message={t('Third-party SDK trust', '第三方 SDK 信任风险')} description={t('This test loads the official provider script into the authenticated administrator page. It can access the page and act with the current session. Only test trusted providers. Reload the entire page after testing to remove loaded scripts.', '测试会在已登录的管理员网页中加载厂商官方脚本，脚本可访问页面并使用当前会话权限。仅测试可信厂商；测试结束后请刷新整个网页以清除已加载的脚本。')} />
+                      : <Alert type='info' showIcon message={t('Isolated test only; login settings are unchanged.', '仅隔离后台测试，不改变正式登录设置。')} description={t('Experimental: rendering and verification may fail. Tencent, GeeTest and Google may require a dedicated HTTPS test origin authorized by the provider. No automatic fallback to native mode.', '实验性功能：部分厂商可能无法展示或完成核验。腾讯、极验和 Google 可使用独立 HTTPS 测试来源，需满足厂商域名授权要求；不会自动回退至原生模式。')} />}
+                    {isolationNeedsReload && <Alert type='warning' showIcon message={t('Native scripts were already loaded. Reload the entire page before isolated testing.', '本页已加载过原生脚本，隔离测试前必须刷新整个网页。')} action={<Button size='small' onClick={() => window.location.reload()}>{t('Reload page', '刷新网页')}</Button>} />}
+                  </div>
+                )}
+                {testMessage && <div className='plus-captcha-test-result' role='status'><Alert type={testMessage.type} message={testMessage.text} showIcon /></div>}
                 {captchaTest && (
                   <div className='plus-security-subsection plus-security-captcha-test'>
                     <Alert type='info' message={t('Complete the challenge and test server verification.', '完成验证码后测试服务端验证，不改变当前登录策略。')} />
-                    <CaptchaGroup test key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={beginCaptchaTest} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
+                    <CaptchaGroup test isolatedTest={captchaTest.testMode === 'isolated'} mode={window.store?.config?.theme === 'light' ? 'light' : 'dark'} key={captchaTest.id} challenge={captchaTest} answers={captchaProof} setAnswers={setCaptchaProof} lang={zh ? 'zh' : 'en'} onError={captchaTestError} onRefresh={beginCaptchaTest} disabled={busy} labels={{ refreshCaptcha: t('Retry', '重试') }} />
                     <Space wrap>
                       <Button type='primary' disabled={busy || !captchaComplete(captchaTest, captchaProof)} onClick={verifyCaptchaTest}>{t('Verify provider response', '测试服务端验证')}</Button>
                       <Button disabled={busy} onClick={clearCaptchaTest}>{t('Cancel test', '取消测试')}</Button>
