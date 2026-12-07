@@ -8,3 +8,5 @@ data
 *.tar
 *.tar.gz
 src/client/electerm-react
+
+plus/tianai/target

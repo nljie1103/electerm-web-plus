@@ -28,7 +28,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
-> **Development preview (v6.3.6-plus.69):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Live commercial CAPTCHA, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
+> **Development preview (v6.3.6-plus.70):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Live commercial CAPTCHA, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
 
 ---
 
@@ -39,7 +39,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | Runtime | Node.js 24 or later, npm, Git |
 | Build tools | Python 3, make, C/C++ compiler |
 | Graphics | Matching Skia Canvas native binary and system fonts |
-| Optional services | Java 21 and Maven for Tianai; SMTP for email verification |
+| Optional services | Tianai included in Docker; Java 21 and Maven for source installations; SMTP for email verification |
 
 Installation, focused tests and the production frontend build have been verified in a Linux AMD64/glibc container. Other platforms, ARM64 and musl require acceptance testing.
 

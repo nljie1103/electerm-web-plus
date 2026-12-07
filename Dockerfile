@@ -1,5 +1,13 @@
 # syntax=docker/dockerfile:1
 ARG NODE_IMAGE=node:24.23.0-bookworm-slim
+FROM maven:3.9-eclipse-temurin-21 AS tianai-build
+WORKDIR /tianai
+COPY plus/tianai/pom.xml ./
+COPY plus/tianai/src ./src
+RUN mvn -B -DskipTests package
+
+FROM eclipse-temurin:21-jre-jammy AS java-runtime
+
 FROM ${NODE_IMAGE} AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 make g++ fontconfig fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -8,10 +16,14 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund && npm rebui
 COPY build ./build
 COPY src ./src
 COPY plus ./plus
+COPY --from=tianai-build /tianai/target/tianai-service-1.0.0.jar ./plus/tianai/target/tianai-service-1.0.0.jar
 RUN node build/bin/install.js && npm run vite-build && node build/bin/copy.js && npm prune --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates fontconfig fonts-dejavu-core openssh-client && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o node -g node /state /state/db /state/security /state/ssh /state/home
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates fontconfig fonts-dejavu-core openssh-client libfreetype6 libstdc++6 zlib1g && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o node -g node /state /state/db /state/security /state/ssh /state/home
+COPY --from=java-runtime /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk
+ENV PATH=/opt/java/openjdk/bin:$PATH
 WORKDIR /app
 COPY --chown=node:node --from=build /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/dist ./dist

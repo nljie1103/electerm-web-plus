@@ -244,7 +244,7 @@ export default function SecuritySettings () {
         text: detail?.error === 'invalid-ip-whitelist'
           ? t('Invalid IP whitelist or missing trusted IP source. Check the addresses and server configuration.', 'IP 白名单地址或网段不合法，或服务器未配置可信 IP 来源，请检查后重试。')
           : detail?.error === 'tianai-not-configured'
-            ? t('Tianai Java service is not configured on this host.', '天爱 Java 服务未配置，请先部署服务并设置共享密钥。')
+            ? t('Tianai runtime unavailable. Check the built-in runtime or external service.', '天爱运行环境不可用，请检查内置组件或外部服务。')
             : detail?.error === 'email-proof-required'
               ? t('Email verification is required or invalid. Check the code or resend. Restore cannot activate unverified email.', '邮箱验证码错误、过期或配置已改变，请重新发码验证。恢复旧版不能直接启用未经验证的邮箱。')
               : messages[response.status] || t('Save failed.', '保存失败。')
@@ -445,7 +445,8 @@ export default function SecuritySettings () {
                     })
                   }}
                 />
-                {selectedProviders.includes('tianai') && !data.credentialStatus?.TIANAI_TOKEN?.configured && <Alert type='error' showIcon message={t('Tianai service not configured', '天爱 Java 服务未配置')} description={t('Deploy the Java sidecar and set TIANAI_URL and TIANAI_TOKEN on the host before enabling.', '请在主机部署 Java 服务并设置内部地址与共享密钥，之后再启用。')} />}
+                {selectedProviders.includes('tianai') && data.tianaiService?.available && <Alert type='info' showIcon message={data.tianaiService.mode === 'embedded' ? t('Built-in Tianai · starts automatically', '内置天爱 · 自动启动，无需额外部署') : t('External Tianai service', '外部天爱服务')} />}
+                {selectedProviders.includes('tianai') && !data.tianaiService?.available && <Alert type='error' showIcon message={t('Tianai service not configured', '天爱 Java 服务未配置')} description={t('Use the integrated Docker image or prepare Java 21 and the Tianai JAR for source installations.', '请使用内置天爱的 Docker 镜像；源码安装需先准备 Java 21 并构建天爱组件。')} />}
                 {selectedProviders.includes('tianai') && (
                   <div className='plus-security-subsection'>
                     <h4>{t('Tianai challenge types', '天爱验证码类型')}</h4>

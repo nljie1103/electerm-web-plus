@@ -176,41 +176,85 @@
 .login-page[data-theme='dark'] .plus-native-hcaptcha .plus-native-captcha-widget iframe
   clip-path inset(1px round 3px)
 
-.plus-tianai-waiting
+.plus-verification-card
   display flex
   align-items center
   gap 12px
   width 100%
   max-width 330px
-  min-height 64px
+  min-height 72px
   padding 12px
   box-sizing border-box
   border 1px solid var(--border, rgba(127,127,127,.35))
   border-radius 6px
   background var(--main-light)
   color var(--text)
-  cursor pointer
+  font inherit
   text-align left
-  &:hover:not(:disabled), &:focus-visible
-    border-color var(--primary)
-  &:disabled
-    cursor default
-    opacity .75
-  .plus-tianai-waiting-icon
-    font-size 22px
+  &:is(button)
+    cursor pointer
+    &:hover:not(:disabled), &:focus-visible
+      border-color var(--primary)
+    &:disabled
+      cursor default
+      opacity .65
+  .plus-verification-icon
+    flex 0 0 28px
+    display grid
+    place-items center
+    font-size 23px
     color var(--primary)
-  .plus-tianai-waiting-text
+  .plus-verification-checkbox
+    display block
+    width 26px
+    height 26px
+    box-sizing border-box
+    border 2px solid var(--text)
+    border-radius 4px
+    opacity .65
+  .plus-verification-copy
     flex 1
+    min-width 0
     font-size 14px
-  small
-    font-size 10px
-    opacity .7
-  .plus-tianai-brand
+    small
+      display block
+      font-size 11px
+      opacity .8
+      overflow-wrap anywhere
+  .plus-verification-brand
     display flex
+    flex 0 0 62px
     flex-direction column
     align-items center
     gap 3px
+    font-size 24px
+    opacity .8
+    small
+      font-size 10px
+      text-align center
     img
-      width 25px
-      height 25px
+      width 28px
+      height 28px
       object-fit contain
+.plus-verification-verified .plus-verification-icon
+  color var(--success)
+.plus-verification-failed .plus-verification-icon
+  color var(--error)
+.plus-altcha-native, .plus-tianai-widget
+  display flex
+  flex-direction column
+  align-items center
+  gap 4px
+  max-width 100%
+  width 100%
+
+// Keep the official ALTCHA control aligned with the other verification cards.
+.plus-altcha-native > div
+  width 100%
+  max-width 330px
+.plus-altcha-native altcha-widget
+  display block
+  width 100%
+  --altcha-max-width: 330px
+  --altcha-border-radius: 6px
+  --altcha-padding: 12px

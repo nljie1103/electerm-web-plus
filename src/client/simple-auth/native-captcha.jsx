@@ -1,5 +1,6 @@
+import CaptchaStatus from './captcha-status.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Spin } from 'antd'
+import { Button } from 'antd'
 import { turnstileSdkError } from './turnstile-errors.js'
 
 // These three SDKs previously ran in a same-origin iframe (not a security
@@ -161,7 +162,7 @@ export default function NativeCaptcha ({ challenge, lang, mode, disabled, onProo
   }, [challenge, lang, mode])
   return (
     <div className={'plus-native-captcha plus-native-' + challenge.type} inert={disabled ? true : undefined}>
-      {state === 'loading' && <Spin size='small' />}
+      {state === 'loading' && <CaptchaStatus type={challenge.type} lang={lang} state='loading' />}
       <div ref={root} hidden={state === 'failed'} className='plus-native-captcha-widget' />
       {state === 'failed' && <div className='plus-captcha-retry'><Button size='small' disabled={disabled} onClick={onRefresh}>{refreshLabel}</Button></div>}
     </div>

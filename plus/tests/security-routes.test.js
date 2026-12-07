@@ -39,7 +39,7 @@ test('management settings require real authentication and redact secrets', async
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const data = await response.json()
-    const { credentialStatus, ipWhitelist, ...original } = data
+    const { credentialStatus, ipWhitelist, tianaiService, ...original } = data
     assert.deepEqual(credentialStatus.SMTP_PASS, { configured: true, source: 'saved' })
     assert.deepEqual(credentialStatus.TENCENT_SECRET_ID, { configured: true, source: 'saved' })
     assert.deepEqual(ipWhitelist, { source: 'disabled', currentIp: null, matched: false })

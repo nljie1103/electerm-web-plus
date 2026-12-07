@@ -128,6 +128,10 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
       const row = get.get()
       return row ? { revision: row.revision, value: decrypt(row.data) } : { revision: 0, value: {} }
     }
+    function previewPrevious () {
+      const row = previous.get()
+      return row ? decrypt(row.data) : null
+    }
     function publicSettings ({ revision, value } = read()) {
       const settings = {}
       const configuredSecrets = {}
@@ -191,7 +195,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
     }
     // Authenticate existing data before allowing callers to proceed.
     read()
-    return Object.freeze({ read, publicSettings, recordAudit, listAudit, hasPrevious: () => !!previous.get(), generateRecoveryCodes, consumeRecoveryCode, recoveryCount: () => countRecovery.get().count, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
+    return Object.freeze({ read, previewPrevious, publicSettings, recordAudit, listAudit, hasPrevious: () => !!previous.get(), generateRecoveryCodes, consumeRecoveryCode, recoveryCount: () => countRecovery.get().count, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
   } catch (err) {
     db.close()
     throw err

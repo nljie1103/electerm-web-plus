@@ -8,7 +8,7 @@ import { createHCaptcha } from '../../../plus/captcha/hcaptcha.js'
 import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { createTurnstile } from '../../../plus/captcha/turnstile.js'
 import { parseTianaiTypes, parseTianaiMode, parseMfaMode } from '../../../plus/captcha/tianai-policy.js'
-import { createTianai } from '../../../plus/captcha/tianai.js'
+import { getTianai } from '../../../plus/tianai/managed.js'
 import { createGeeTest, createTencent, validateTencentConfig } from '../../../plus/captcha/cloud.js'
 
 const minute = 60_000
@@ -54,7 +54,7 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
   const idleCloud = types.length > 0 && types.every(p => cloudTypes.has(p))
   const idleLifetime = 30 * minute
   const altcha = types.includes('altcha') ? (altchaProvider || createAltcha()) : null
-  const tianai = types.includes('tianai') ? (tianaiProvider || createTianai(env)) : null
+  const tianai = types.includes('tianai') ? (tianaiProvider || getTianai(env)) : null
   const adapters = new Map()
   for (const provider of types.filter(p => cloudTypes.has(p))) {
     const supplied = cloudProviders[provider] || (types.length === 1 ? cloudProvider : null)

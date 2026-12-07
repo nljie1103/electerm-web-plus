@@ -5,6 +5,8 @@ import { mountAccountManagement } from '../../../plus/auth/management.js'
 import { assertSingleUserMode } from '../../../plus/auth/mode.js'
 import { mountSecuritySettings } from '../../../plus/security/routes.js'
 import { openSecurityStore, managedSecurityFields } from '../../../plus/security/store.js'
+import { ensureTianai } from '../../../plus/tianai/managed.js'
+import { parseCaptchaTypes } from '../../../plus/captcha/types.js'
 import { loadSecuritySettings } from '../../../plus/security/bootstrap.js'
 import { createBrowserAuth } from '../lib/browser-auth.js'
 import pug from 'pug'
@@ -36,6 +38,7 @@ export async function createApp () {
 
   const bootstrapEnv = { ...process.env }
   let runningRevision = loadSecuritySettings(process.env)
+  if (parseCaptchaTypes(process.env.CAPTCHA_TYPE).includes('tianai')) await ensureTianai(process.env)
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
   // Fail startup before serving traffic if the data store cannot be opened.
   await getDb()

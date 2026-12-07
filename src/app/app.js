@@ -2,6 +2,7 @@
  * app entry
  */
 
+import { stopTianai } from '../../plus/tianai/managed.js'
 import log from './common/log.js'
 import { createApp } from './server/server.js'
 import { packInfo } from './common/runtime-constants.js'
@@ -47,6 +48,7 @@ async function main () {
     stopping = true
     app.locals.shuttingDown = true
     app.locals.closeMemberRuntime?.()
+    stopTianai()
     for (const ws of wss?.clients || []) ws.close(1001, 'Server shutdown')
     server.close(() => process.exit(0))
     setTimeout(() => { server.closeAllConnections(); process.exit(0) }, 8000).unref()

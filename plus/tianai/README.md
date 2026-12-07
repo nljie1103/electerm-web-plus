@@ -7,7 +7,17 @@
 固定源码提交 `8b3dcafda7e8333b5692ec720799c534d40226eb`。
 SDK 保留原木兰宽松许可证 MulanPSL-2.0；本项目原 MIT 不变。
 
-## 主机启动（Java 21 / Maven 3.9+）
+## 默认内置模式（推荐）
+
+Plus Docker 镜像自带 Java 21 和从固定 Maven 依赖构建的天爱 JAR。正常执行仓库的 Docker Compose 部署，在登录安全页面选择天爱、测试并保存即可。不需要第二个容器、手动共享密钥或服务端口。未启用、未测试时不会启动 Java；首次使用自动创建回环监听、随机端口和进程专用密钥。主程序退出时关闭子进程；异常退出后下一次生成会重新启动（短暂冷却）。旧挑战不能在新进程中继续使用。服务无法启动时保存失败，不改变已有认证策略。
+
+直接源码部署需先安装 Java 21 和 Maven 3.9+，执行 `npm run setup:tianai`，之后也无需手工启动 Java 服务。Docker 无此额外步骤。运行时不能找到 Java/JAR 时拒绝启用天爱。
+
+设置 `TIANAI_URL` 或 `TIANAI_TOKEN` 将显式使用外部服务模式，不自动回退。旧部署配置继续有效；要切换内置模式，删除这两项宿主环境变量后重建/重启一次。此后后台修改无需重启。内置 Java 默认最大堆 192 MiB，实际进程内存会更高；按实际负载配置容器内存。
+
+[English instructions](README_EN.md)
+
+## 可选外部主机服务（Java 21 / Maven 3.9+）
 
 在仓库根目录运行 `mvn -f plus/tianai/pom.xml -B package`。
 为 Java 服务和 Electerm Plus 进程设置相同的随机 `TIANAI_TOKEN`
@@ -44,7 +54,7 @@ Java 地址和共享密钥为主机专用启动配置，不提供浏览器编辑
 轨迹由 iframe 返回，最终登录由后端向 Java 服务验证；浏览器回调不代表通过校验。
 
 
-## Docker 私有服务
+## 可选外部 Docker 私有服务
 
 在仓库根目录运行：
 

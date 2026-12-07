@@ -1,5 +1,5 @@
+import CaptchaStatus from './captcha-status.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Spin } from 'antd'
 
 let loadingSdk
 function loadSdk () {
@@ -81,7 +81,7 @@ export default function GeeTestCaptcha ({ challenge, lang, disabled, onProof, on
   }, [challenge, lang])
   return (
     <div className='plus-geetest-native' inert={disabled ? true : undefined}>
-      {loading && <Spin size='small' />}
+      {loading && <CaptchaStatus type={'geetest'} lang={lang} state='loading' />}
       <div ref={root} />
     </div>
   )

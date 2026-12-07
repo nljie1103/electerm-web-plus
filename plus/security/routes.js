@@ -1,3 +1,4 @@
+import { ensureTianai, tianaiStatus, isExternalTianai } from '../tianai/managed.js'
 import { loginGuardPolicy } from './login-guard.js'
 import { parseCaptchaTypes } from '../captcha/types.js'
 import { createHash } from 'node:crypto'
@@ -51,7 +52,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     turnstile: ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TURNSTILE_HOSTNAME'],
     hcaptcha: ['HCAPTCHA_SITE_KEY', 'HCAPTCHA_SECRET_KEY'],
     recaptcha: ['RECAPTCHA_PROJECT_ID', 'RECAPTCHA_SITE_KEY', 'RECAPTCHA_API_KEY', 'RECAPTCHA_HOSTNAME'],
-    tianai: ['TIANAI_TOKEN']
+    tianai: []
   }
   const testError = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra })
   const rateLimited = (res, milliseconds) => {
@@ -153,7 +154,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         ENABLE_TOTP: ['1', 'true'].includes(effective.ENABLE_TOTP) ? '1' : '0',
         MFA_MODE: effective.MFA_MODE ?? 'all'
       }
-      res.json({ ...saved, policy, ipWhitelist: auth.ipWhitelistStatus(req), credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, policy, ipWhitelist: auth.ipWhitelistStatus(req), credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), tianaiService: tianaiStatus(bootstrapEnv), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -194,11 +195,29 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       store?.close()
     }
   })
-  function write (req, res, restore = false) {
+  async function write (req, res, restore = false) {
     if (!bootstrapEnv || !req.is('application/json')) return res.sendStatus(415)
     const body = req.body
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
       Object.keys(body).some(key => !(restore ? ['revision'] : ['revision', 'patch', 'totpProof', 'emailEnrollmentId', 'emailProof']).includes(key)) || !Object.hasOwn(body, 'revision') || (!restore && !Object.hasOwn(body, 'patch'))) return res.sendStatus(400)
+    // Start embedded service before changing durable policy. The transaction
+    // below rechecks the revision after the asynchronous preflight.
+    let preview
+    try {
+      preview = openSecurityStore(directory)
+      const saved = preview.read()
+      if (saved.revision !== body.revision) return res.sendStatus(409)
+      const value = restore ? preview.previewPrevious() : { ...saved.value, ...body.patch }
+      if (!value) return res.sendStatus(409)
+      const candidate = { ...bootstrapEnv, ...value }
+      preview.close()
+      preview = null
+      if (parseCaptchaTypes(candidate.CAPTCHA_TYPE).includes('tianai') && !isExternalTianai(candidate)) {
+        try { await ensureTianai(candidate) } catch { return res.status(503).json({ error: 'tianai-not-configured' }) }
+      }
+    } catch (error) {
+      return res.sendStatus(error instanceof TypeError ? 400 : 503)
+    } finally { preview?.close() }
     let store
     let prepared
     let effectivePolicy
@@ -211,7 +230,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
           try {
             const effective = { ...bootstrapEnv, ...value }
             const before = { ...bootstrapEnv, ...previous }
-            if (parseCaptchaTypes(effective.CAPTCHA_TYPE).includes('tianai') && !effective.TIANAI_TOKEN) {
+            if (parseCaptchaTypes(effective.CAPTCHA_TYPE).includes('tianai') && !tianaiStatus(effective).available) {
               configError = 'tianai-not-configured'
               throw new Error('Tianai service configuration missing')
             }

@@ -1,3 +1,4 @@
+import CaptchaStatus from './captcha-status.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from 'antd'
 import { CheckCircleOutlined, SafetyOutlined, CloseOutlined } from '@ant-design/icons'
@@ -36,7 +37,7 @@ const send = (kind, proof) => {
   parent.postMessage({nonce: config.nonce, kind, proof}, config.targetOrigin);
 };
 const fail = () => { status.textContent = config.language === 'zh' ? '验证加载失败，请刷新' : 'Verification unavailable; refresh'; send('error'); };
-const ready = () => { if (!settled) { clearTimeout(timer); start.disabled = false; } };
+const ready = () => { if (!settled) { clearTimeout(timer); start.disabled = false; parent.postMessage({nonce: config.nonce, kind: 'ready'}, config.targetOrigin); } };
 const launch = fn => () => {
   if (settled) return;
   try { fn(); } catch { fail(); }
@@ -63,8 +64,8 @@ script.onload = () => {
         bindEl: '#tac-root',
         requestCaptchaDataUrl: 'unused',
         validCaptchaUrl: 'unused',
-        btnRefreshFun: () => {},
-        btnCloseFun: () => {}
+        btnRefreshFun: () => send('refresh'),
+        btnCloseFun: () => send('cancel')
       });
       tacConfig.requestCaptchaData = () => Promise.resolve({code: 200, data: config.tianai});
       tacConfig.validCaptcha = (id, track) => {
@@ -92,6 +93,7 @@ export default function CloudCaptcha ({ challenge, lang, disabled, onProof, onEr
   handlers.current = { onProof, onError, onRefresh }
   useEffect(() => {
     setFailed(false)
+    setLoading(local)
     setOpened(false)
     const receive = event => {
       if (event.source !== frame.current?.contentWindow || event.origin !== 'null' || event.data?.nonce !== nonce) return
@@ -101,6 +103,7 @@ export default function CloudCaptcha ({ challenge, lang, disabled, onProof, onEr
         setLoading(false)
       } else if (event.data.kind === 'cancel') {
         setOpened(false)
+        if (local) handlers.current.onError()
       } else if (event.data.kind === 'error') {
         setOpened(false)
         setFailed(true)
@@ -140,9 +143,9 @@ export default function CloudCaptcha ({ challenge, lang, disabled, onProof, onEr
       autoLaunch: true
     }, '*')
   }
-  if (failed) return <Button size='small' disabled={disabled} onClick={onRefresh}>{refreshLabel}</Button>
+  if (failed) return <CaptchaStatus type={challenge.type} lang={lang} state='failed' disabled={disabled} onClick={onRefresh} />
   if (verified) return <span className='plus-captcha-complete' role='status'><CheckCircleOutlined /> {lang === 'zh' ? '验证数据已提交' : 'Verification data submitted'}</span>
-  if (local) return <iframe className='plus-tianai-inline' ref={frame} title={lang === 'zh' ? '天爱验证码' : 'Tianai CAPTCHA'} sandbox='allow-scripts' srcDoc={doc} inert={disabled ? true : undefined} />
+  if (local) return <div className='plus-tianai-widget'>{loading && <CaptchaStatus type='tianai' lang={lang} state='loading' />}<iframe className='plus-tianai-inline' ref={frame} title={lang === 'zh' ? '天爱验证码' : 'Tianai CAPTCHA'} sandbox='allow-scripts' srcDoc={doc} inert={disabled ? true : undefined} /></div>
   const name = challenge.type === 'tencent' ? (lang === 'zh' ? '腾讯云验证' : 'Tencent verification') : (lang === 'zh' ? '极验验证' : 'GeeTest verification')
   return (
     <>

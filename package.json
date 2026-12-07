@@ -21,7 +21,8 @@
     "test1": "./node_modules/.bin/playwright test test/e2e/00*.js --config test/playwright.conf.js",
     "test2": "./node_modules/.bin/playwright test test/e2e/01*.js --config test/playwright.conf.js",
     "test3": "node --test test/unit/*.js",
-    "test4": "node test/e2e/serial.e2e.js"
+    "test4": "node test/e2e/serial.e2e.js",
+    "setup:tianai": "mvn -B -f plus/tianai/pom.xml -DskipTests package"
   },
   "license": "MIT",
   "languageRepo": "https://github.com/electerm/electerm-locales",

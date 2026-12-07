@@ -1,5 +1,5 @@
+import CaptchaStatus from './captcha-status.jsx'
 import { useEffect, useRef, useState } from 'react'
-import { Spin } from 'antd'
 
 let loadingSdk
 let loadedRegion
@@ -77,7 +77,7 @@ export default function TencentCaptcha ({ challenge, lang, disabled, onProof, on
   }, [challenge, lang])
   return (
     <div className='plus-tencent-native' inert={disabled ? true : undefined}>
-      {busy && <Spin size='small' />}
+      {busy && <CaptchaStatus type={'tencent'} lang={lang} state='loading' />}
       <div className='plus-tencent-embed' ref={root} />
     </div>
   )
