@@ -42,6 +42,7 @@ async function request (path, body = {}) {
               : response.status === 401
                 ? t('Invalid credentials, verification or expired session.', '账户、验证码错误或会话已过期。')
                 : t('Request failed. Refresh or contact the administrator.', '请求失败，请刷新或联系管理员。')))
+    error.retryAfter = response.status === 429 ? Math.max(1, Math.min(86400, Number(response.headers.get('Retry-After')) || 1)) : 0
     error.status = response.status
     throw error
   }
@@ -65,6 +66,15 @@ function MemberLogin () {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [retryAt, setRetryAt] = useState(0)
+  const [retrySeconds, setRetrySeconds] = useState(0)
+  useEffect(() => {
+    const tick = () => setRetrySeconds(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))
+    tick()
+    if (!retryAt) return
+    const timer = setInterval(tick, 250)
+    return () => clearInterval(timer)
+  }, [retryAt])
   const refreshing = useRef(false)
   const submitting = useRef(false)
   const labels = loginText(lang)
@@ -81,7 +91,7 @@ function MemberLogin () {
   const ready = captcha && (captcha.type === 'none' || (progress.receipt && progress.expires > Date.now()))
   const submit = async event => {
     event.preventDefault()
-    if (submitting.current || (pending ? !/^\d{6}$/.test(code) : !ready)) return
+    if (submitting.current || Date.now() < retryAt || (pending ? !/^\d{6}$/.test(code) : !ready)) return
     // Read actual DOM values, including browser/password-manager autofill.
     const fields = new FormData(event.currentTarget)
     const username = String(fields.get('username') || '').trim()
@@ -104,7 +114,8 @@ function MemberLogin () {
     } catch (err) {
       setError(err.message)
       setCode('')
-      if (!pending) await refresh()
+      if (err.retryAfter) setRetryAt(Date.now() + err.retryAfter * 1000)
+      if (!pending && !err.retryAfter) await refresh()
     } finally { submitting.current = false; setBusy(false) }
   }
   return (
@@ -125,8 +136,9 @@ function MemberLogin () {
               {!captcha && !loading && <Button onClick={refresh}>{t('Reload verification', '刷新验证')}</Button>}
             </>
             )}
+        {retrySeconds > 0 && <p role='status'>{t('Retry in ', '请等待 ') + retrySeconds + t(' seconds', ' 秒再试')}</p>}
         {error && <Alert type='error' showIcon message={error} />}
-        <Button type='primary' htmlType='submit' block loading={busy} disabled={pending ? !/^\d{6}$/.test(code) : !ready}>{t('Sign in', '登录')}</Button>
+        <Button type='primary' htmlType='submit' block loading={busy} disabled={retrySeconds > 0 || (pending ? !/^\d{6}$/.test(code) : !ready)}>{t('Sign in', '登录')}</Button>
         {pending && <Button type='link' onClick={() => { setPending(null); setCode(''); setError(''); refresh() }}>{t('Back to password', '返回密码登录')}</Button>}
         <a className='member-muted' href={window.et.url('/')}>{t('Administrator sign-in', '管理员登录')}</a>
       </form>

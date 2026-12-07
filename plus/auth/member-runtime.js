@@ -175,7 +175,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     sessions.revoke(getCookie(req, cookie))
     res.cookie(cookie, sessions.issue(account, req.headers.origin, bypassIp), options(req)).json({ ok: true })
   }
-  app.post(path + '/login', member(async (req, res, { accounts, factors, sessions }) => {
+  app.post(path + '/login', member((auth.guardLogin || (fn => fn))(async (req, res, { accounts, factors, sessions }) => {
     const now = Date.now()
     const ip = ipSource.resolve(req) || req.socket.remoteAddress
     const generation = epoch
@@ -232,7 +232,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     if (requireTotp()) return res.status(409).json({ error: 'totp-enrollment-required' })
     failures.delete(ip)
     issue(req, res, sessions, account)
-  }))
+  })))
   const authorized = (fn, touch = true) => member(async (req, res, state) => {
     const sid = getCookie(req, cookie)
     const origin = req.headers.origin

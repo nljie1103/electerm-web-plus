@@ -341,3 +341,30 @@ test('member whitelist shares live trusted IP policy, requires password, skips f
   assert.notEqual((await (await post('/captcha')).json()).ipWhitelisted, true)
   assert.equal((await post('/login', credentials)).status, 401)
 })
+
+test('member and administrator failures share the same global pause budget', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'plus-guard-member-'))
+  const env = { ENABLE_AUTH: '1', SERVER_PASS: 'fixture-admin-password', HOST: '127.0.0.1', CAPTCHA_TYPE: 'none', ENABLE_LOGIN_GLOBAL_PAUSE: '1', LOGIN_GLOBAL_FAILURE_LIMIT: '5', LOGIN_GLOBAL_PAUSE_SECONDS: '30', PLUS_LOGIN_IP_SOURCE: 'trusted-proxy', PLUS_TRUSTED_PROXY_IPS: '127.0.0.1' }
+  const app = express()
+  app.use(express.json())
+  const auth = createBrowserAuth(env, '')
+  app.post('/api/login', auth.login)
+  app.get('/private', auth.requireSession, (req, res) => res.json({ ok: true }))
+  const db = async () => []
+  const accounts = mountAccountManagement(app, auth, root, db)
+  const member = mountMemberRuntime(app, auth, root, accounts, db, env, '')
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { member.invalidate(); server.close(); rmSync(root, { recursive: true, force: true }) })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const request = (path, body, ip, cookie = '', method = 'POST') => fetch(base + path, { method, headers: { origin: base, cookie, 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify(body) })
+  const admin = await request('/api/login', { password: env.SERVER_PASS }, '192.0.2.1')
+  assert.equal(admin.status, 200)
+  const cookie = admin.headers.get('set-cookie').split(';')[0]
+  assert.equal((await request('/api/plus/member-mode', { enabled: true }, '192.0.2.1', cookie, 'PUT')).status, 200)
+  for (let i = 2; i < 5; i++) assert.equal((await request('/api/login', { password: 'wrong' }, '192.0.2.' + i)).status, 401)
+  for (let i = 5; i < 7; i++) assert.equal((await request('/api/plus/member/login', {}, '192.0.2.' + i)).status, 401)
+  assert.equal((await request('/api/login', { password: env.SERVER_PASS }, '192.0.2.20')).status, 429)
+  assert.equal((await request('/api/plus/member/login', {}, '192.0.2.21')).status, 429)
+  assert.equal((await fetch(base + '/private', { headers: { cookie } })).status, 200)
+})

@@ -54,6 +54,14 @@ test('live settings apply immediately, reject old sessions, allow repeated write
   assert.equal(state.policy.ENABLE_TOTP, '0')
   assert.equal(state.policy.ENABLE_EMAIL_2FA, '0')
   assert.equal(state.restartRequired, false)
+  const ban = await save(2, { CAPTCHA_TYPE: 'none', ENABLE_LOGIN_IP_BAN: '1', LOGIN_IP_FAILURE_LIMIT: '2', LOGIN_IP_BAN_SECONDS: '30' })
+  assert.equal(ban.status, 200)
+  for (let i = 0; i < 2; i++) assert.equal((await post('/login', { password: 'wrong' })).status, 401)
+  assert.equal((await post('/login', { password: 'fixture' })).status, 429)
+  assert.equal((await fetch(base + '/private', { headers: { cookie } })).status, 200)
+  const unban = await save(3, { ENABLE_LOGIN_IP_BAN: '0' })
+  assert.equal(unban.status, 200)
+  assert.equal((await post('/login', { password: 'fixture' })).status, 200)
 })
 
 test('email enrollment required on first enable, re-enable and changed delivery settings', () => {

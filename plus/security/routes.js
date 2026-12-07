@@ -1,3 +1,4 @@
+import { loginGuardPolicy } from './login-guard.js'
 import { parseCaptchaTypes } from '../captcha/types.js'
 import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
@@ -142,6 +143,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const saved = store.publicSettings(snapshot)
       const effective = { ...bootstrapEnv, ...saved.settings }
       const policy = {
+        ...loginGuardPolicy(effective),
         ENABLE_IP_WHITELIST: ['1', 'true'].includes(effective.ENABLE_IP_WHITELIST) ? '1' : '0',
         IP_WHITELIST: effective.IP_WHITELIST || '',
         CAPTCHA_TYPE: effective.CAPTCHA_TYPE || 'none',
@@ -217,6 +219,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
               configError = 'invalid-ip-whitelist'
               throw err
             }
+            loginGuardPolicy(effective)
             const nextMfa = createLoginMfa(effective)
             if (needsEmailEnrollment(before, effective)) {
               proofRequired = true

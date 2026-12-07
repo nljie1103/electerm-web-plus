@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import { createLoginMfa } from './login-mfa.js'
+import { createLoginGuard, loginGuardPolicy } from '../../../plus/security/login-guard.js'
 import { createIpSource, createIpWhitelist } from '../../../plus/security/ip-whitelist.js'
 
 const minute = 60_000
@@ -51,6 +52,17 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     }
   }
 
+  const loginGuard = createLoginGuard(env, { audit })
+  // This wrapper is shared by administrator and member login routes.
+  function guardLogin (handler) {
+    return async (req, res, ...args) => {
+      const attempt = loginGuard.admit(req, ipSource.resolve(req))
+      if (attempt.retry) return res.set('Retry-After', String(attempt.retry)).status(429).json({ error: attempt.reason })
+      try { return await handler(req, res, ...args) } finally {
+        attempt.finish(res.headersSent && res.statusCode === 401)
+      }
+    }
+  }
   function revoke (id) {
     const session = sessions.get(id)
     if (!session) return
@@ -130,7 +142,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     res.json(data)
   }
 
-  async function login (req, res) {
+  async function loginImpl (req, res) {
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
     if (!enabled) return res.json({ ok: true })
@@ -186,6 +198,11 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     res.cookie(cookieName, id, cookieOptions(req)).json({ ok: true })
   }
 
+  const guardedLogin = guardLogin(loginImpl)
+  function login (req, res) {
+    if (!validOrigin(req) || !enabled) return loginImpl(req, res)
+    return guardedLogin(req, res)
+  }
   function matchesSessionOrigin (req) {
     const session = sessions.get(sessionId(req))
     return !session || session.origin === req.headers.origin
@@ -217,9 +234,11 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
   // Construct the replacement before committing durable configuration.
   // No await between the SQLite commit and activating this prepared policy.
   function prepareMfa (effective) {
+    const nextGuard = loginGuardPolicy(effective)
     const nextWhitelist = createIpWhitelist(effective, ipSource)
     const next = createLoginMfa({ ...effective }, { ...mfaOptions, securityState })
     return req => {
+      loginGuard.configure(nextGuard)
       mfa = next
       whitelist = nextWhitelist
       const keep = sessionId(req)
@@ -259,5 +278,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { guardLogin, widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

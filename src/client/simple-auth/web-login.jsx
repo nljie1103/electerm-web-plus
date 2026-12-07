@@ -197,18 +197,21 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
   }
 
   const requestEmail = async () => {
-    if (!alternative || !pending || submitting.current) return
+    if (!alternative || !pending || submitting.current || Date.now() < retryAt) return
     submitting.current = true
     setError('')
     try {
       const result = await store.login({ challengeId: pending.challengeId, mfaAction: 'send-email' })
       if (result && typeof result === 'object') setPending(result)
-      else setError(result || 'loginFailed')
+      else {
+        setError(result || 'loginFailed')
+        if (result === 'tooManyAttempts') setRetryAt(Date.now() + (store.loginRetryAfter || 1) * 1000)
+      }
     } finally { submitting.current = false }
   }
 
   const handleSubmit = async () => {
-    if (logining || fetchingUser || submitting.current || (pending && !mfaReady)) return
+    if (logining || fetchingUser || submitting.current || Date.now() < retryAt || (pending && !mfaReady)) return
     // Read the native field at submit time. Browser password managers may
     // autofill without dispatching input/change events. Never gate CAPTCHA
     // readiness on a cached password value.
@@ -233,6 +236,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
         setCaptchaAnswer({})
       } else if (result) {
         setError(result)
+        if (result === 'tooManyAttempts') setRetryAt(Date.now() + (store.loginRetryAfter || 1) * 1000)
         if (!pending && ['incorrectPassword', 'incorrectCaptcha'].includes(result)) {
           // The verified challenge was consumed (or is invalid). Request one
           // replacement immediately, subject to the existing server limits.
@@ -274,7 +278,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                   </Radio.Group>
                 )}
                 {showEmail && alternative && !pending.emailSent && (
-                  <Button block disabled={logining} onClick={requestEmail}>{lang === 'zh' ? '发送邮箱验证码' : 'Send email code'}</Button>
+                  <Button block disabled={logining || retrySeconds > 0} onClick={requestEmail}>{lang === 'zh' ? '发送邮箱验证码' : 'Send email code'}</Button>
                 )}
                 {emailReady && (
                   <Input aria-label={t.emailCode} placeholder={t.emailCode} value={emailCode} inputMode='numeric' autoComplete='one-time-code' maxLength={6} onChange={e => setEmailCode(e.target.value)} onPressEnter={handleSubmit} />
@@ -282,7 +286,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                 {showTotp && (
                   <Input aria-label={t.totpCode} placeholder={pending.recovery ? (lang === 'zh' ? '六位验证码或恢复码' : 'Authenticator or recovery code') : t.totpCode} value={totpCode} inputMode={pending.recovery ? 'text' : 'numeric'} autoComplete='one-time-code' maxLength={pending.recovery ? 32 : 6} onChange={e => setTotpCode(e.target.value)} onPressEnter={handleSubmit} />
                 )}
-                <Button type='primary' block disabled={logining || fetchingUser || !mfaReady} onClick={handleSubmit}>{t.signIn}</Button>
+                <Button type='primary' block disabled={logining || fetchingUser || !mfaReady || retrySeconds > 0} onClick={handleSubmit}>{t.signIn}</Button>
                 <Button type='link' disabled={logining} onClick={restart}>{t.backToLogin}</Button>
               </div>
               )
@@ -315,12 +319,11 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                     htmlType='submit'
                     aria-label={t.signIn}
                     icon={<ArrowRightOutlined />}
-                    disabled={logining || fetchingUser || !captchaReady}
+                    disabled={logining || fetchingUser || !captchaReady || retrySeconds > 0}
                   />
                 </form>
                 {window.et.memberModeEnabled && <Button type='link' href={window.et.url('/member')}>{lang === 'zh' ? '普通用户登录（用户名和密码）' : 'Member sign-in (username and password)'}</Button>}
                 {captcha?.ipWhitelisted === true && <Typography.Text type='secondary'>{lang === 'zh' ? '当前 IP 已命中白名单，仅需登录密码' : 'Trusted IP matched. Only the login password is required.'}</Typography.Text>}
-                {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
                 {!captcha && !captchaEnabled && canRefresh && <Button type='link' onClick={() => refreshCaptcha()}>{t.refreshCaptcha}</Button>}
                 {captchaLoading && <Typography.Text type='secondary' role='status'><Spin size='small' /> {t.loadingCaptcha}</Typography.Text>}
                 {captchaEnabled && (
@@ -328,6 +331,7 @@ function LoginForm ({ store, authChecked, logined, logining, fetchingUser }) {
                 )}
               </>
               )}
+          {retrySeconds > 0 && <Typography.Text type='secondary'>{lang === 'zh' ? '请等待 ' + retrySeconds + ' 秒再试' : 'Retry in ' + retrySeconds + ' seconds'}</Typography.Text>}
           {error && (
             <div id='login-error' role='alert'>
               <Typography.Text type='danger'>{t[error] || t.loginFailed}</Typography.Text>

@@ -37,6 +37,7 @@ export default Store => {
   Store.prototype.login = async function (credentials) {
     const { store } = window
     store.logining = true
+    store.loginRetryAfter = 0
     try {
       const res = await window.fetch(window.et.url('/api/login'), {
         method: 'POST',
@@ -50,7 +51,10 @@ export default Store => {
         const messages = { 'password-invalid': 'incorrectPassword', 'captcha-invalid': 'incorrectCaptcha', 'mfa-invalid': 'incorrectMfa' }
         return Object.hasOwn(messages, detail?.error) ? messages[detail.error] : credentials?.challengeId ? 'incorrectMfa' : 'loginFailed'
       }
-      if (res.status === 429) return 'tooManyAttempts'
+      if (res.status === 429) {
+        store.loginRetryAfter = Math.max(1, Math.min(86400, Number(res.headers.get('Retry-After')) || 1))
+        return 'tooManyAttempts'
+      }
       if (!res.ok) return 'loginFailed'
       if (window.__plusNativeCaptchaLoaded) {
         // A full navigation ends the pre-login third-party SDK lifecycle.

@@ -472,3 +472,32 @@ test('login distinguishes CAPTCHA from password failure and a rejected password 
   assert.equal(mfa.status, 401)
   assert.deepEqual(await mfa.json(), { error: 'mfa-invalid' })
 })
+
+test('configured temporary IP ban blocks even a correct new login but leaves existing session active', async t => {
+  const f = await fixture(t, undefined, { ENABLE_LOGIN_IP_BAN: '1', LOGIN_IP_FAILURE_LIMIT: '2', LOGIN_IP_BAN_SECONDS: '30' })
+  const cookie = await f.login()
+  for (let i = 0; i < 2; i++) assert.equal((await f.post('/login', { password: 'wrong' })).status, 401)
+  const blocked = await f.post('/login', { password: env.SERVER_PASS })
+  assert.equal(blocked.status, 429)
+  assert.equal((await blocked.json()).error, 'ip-login-banned')
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 29)
+  assert.equal(await f.status(cookie), 200)
+})
+
+test('global pause combines failures from verified distinct proxy sources', async t => {
+  const f = await fixture(t, undefined, {
+    PLUS_LOGIN_IP_SOURCE: 'trusted-proxy',
+    PLUS_TRUSTED_PROXY_IPS: '127.0.0.1',
+    ENABLE_LOGIN_GLOBAL_PAUSE: '1',
+    LOGIN_GLOBAL_FAILURE_LIMIT: '5',
+    LOGIN_GLOBAL_PAUSE_SECONDS: '30'
+  })
+  const cookie = await f.login()
+  for (let i = 1; i <= 5; i++) {
+    assert.equal((await f.post('/login', { password: 'wrong' }, { 'x-forwarded-for': '192.0.2.' + i })).status, 401)
+  }
+  const blocked = await f.post('/login', { password: env.SERVER_PASS }, { 'x-forwarded-for': '192.0.2.99' })
+  assert.equal(blocked.status, 429)
+  assert.equal((await blocked.json()).error, 'global-login-paused')
+  assert.equal(await f.status(cookie), 200)
+})

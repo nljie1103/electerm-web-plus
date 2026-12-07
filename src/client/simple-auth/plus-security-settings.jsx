@@ -416,6 +416,22 @@ export default function SecuritySettings () {
                 </div>
               </section>
               <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Login failure protection', '登录失败防护')}</h3></div>
+                <p className='plus-security-muted'>{t('Shared by administrators and members. Counts actual failed login submissions, including password or MFA errors. Existing sessions are unaffected. Unverified proxy addresses share a peer bucket.', '管理员与普通用户共用，统计实际失败的登录提交（密码、验证码或二次验证错误）；不影响现有会话。无法确认真实 IP 时按连接来源合并统计。')}</p>
+                {[
+                  ['ENABLE_LOGIN_IP_BAN', 'IP temporary ban', '单 IP 临时封禁', 'LOGIN_IP', 'BAN'],
+                  ['ENABLE_LOGIN_GLOBAL_PAUSE', 'Global login pause', '全局暂停登录', 'LOGIN_GLOBAL', 'PAUSE']
+                ].map(([flag, en, cn, prefix, action]) => (
+                  <div className='plus-security-field' key={flag}>
+                    <Space><Switch checked={policy[flag] === '1'} disabled={busy} onChange={v => update(flag, v ? '1' : '0')} />{t(en, cn)}</Space>
+                    {[[prefix + '_FAILURE_LIMIT', 'Failure limit', '错误次数'], [prefix + '_WINDOW_SECONDS', 'Window (seconds)', '统计周期（秒）'], [prefix + '_' + action + '_SECONDS', 'Cooldown (seconds)', '暂停时长（秒）']].map(([key, label, name]) => (
+                      <label key={key}>{t(label, name)}<Input type='number' min={1} value={policy[key] || ''} disabled={busy} onChange={e => update(key, e.target.value)} /></label>
+                    ))}
+                  </div>
+                ))}
+                <Alert type='warning' showIcon message={t('Global pause can also block legitimate new logins. Keep host recovery access.', '全局暂停也会阻止正常用户的新登录，请保留主机恢复权限。')} />
+              </section>
+              <section className='plus-security-section'>
                 <div className='plus-security-heading'><h3>{t('Human verification', '人机验证码')}</h3><Tag>{selectedProviders.length ? t(selectedProviders.length + ' selected', '已选择 ' + selectedProviders.length + ' 种') : t('Off', '未启用')}</Tag></div>
                 <p className='plus-security-muted'>{t('All selected providers must pass. No selection disables CAPTCHA.', '支持多选，所选平台必须全部通过；不选择则关闭验证码。')}</p>
                 <Select
