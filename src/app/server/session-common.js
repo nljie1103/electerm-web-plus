@@ -17,10 +17,11 @@ export function commonExtends (Cls) {
   }
 
   Cls.prototype.getEnv = function (initOptions = this.initOptions) {
-    return {
-      LANG: initOptions.envLang || 'en_US.UTF-8',
-      ...this.customEnv(initOptions.setEnv)
-    }
+    // An explicitly cleared bookmark uses the remote login's locale.
+    // Older bookmarks without this field keep their original default.
+    const lang = initOptions.envLang ?? 'en_US.UTF-8'
+    const env = lang ? { LANG: lang } : {}
+    return { ...env, ...this.customEnv(initOptions.setEnv) }
   }
 
   Cls.prototype.getExecOpts = function () {
@@ -31,7 +32,7 @@ export function commonExtends (Cls) {
 
   Cls.prototype.runCmd = function (cmd, conn) {
     return new Promise((resolve, reject) => {
-      const client = conn || this.conn || this.client
+      const client = conn || this.sessionChannels?.client || this.conn || this.client
       // Watchdog: ssh2 may never invoke the exec callback on a dead
       // connection (channel-open queued forever). Fail fast instead of
       // hanging the caller forever.
@@ -67,7 +68,7 @@ export function commonExtends (Cls) {
   Cls.prototype.execCommand = function (cmd, options = {}, conn) {
     return new Promise((resolve, reject) => {
       const { timeoutMs = 0, openTimeoutMs = 15000, totalTimeoutMs = 0 } = options || {}
-      const client = conn || this.conn || this.client
+      const client = conn || this.sessionChannels?.client || this.conn || this.client
       if (!client || typeof client.exec !== 'function') {
         reject(new Error('Exec channel not supported for this session type'))
         return

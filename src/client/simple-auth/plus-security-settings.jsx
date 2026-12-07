@@ -423,9 +423,9 @@ export default function SecuritySettings () {
                   ['ENABLE_LOGIN_GLOBAL_PAUSE', 'Global login pause', '全局暂停登录', 'LOGIN_GLOBAL', 'PAUSE']
                 ].map(([flag, en, cn, prefix, action]) => (
                   <div className='plus-security-field' key={flag}>
-                    <Space><Switch checked={policy[flag] === '1'} disabled={busy} onChange={v => update(flag, v ? '1' : '0')} />{t(en, cn)}</Space>
+                    <Space><Switch aria-label={t(en, cn)} checked={policy[flag] === '1'} disabled={busy} onChange={v => update(flag, v ? '1' : '0')} />{t(en, cn)}</Space>
                     {[[prefix + '_FAILURE_LIMIT', 'Failure limit', '错误次数'], [prefix + '_WINDOW_SECONDS', 'Window (seconds)', '统计周期（秒）'], [prefix + '_' + action + '_SECONDS', 'Cooldown (seconds)', '暂停时长（秒）']].map(([key, label, name]) => (
-                      <label key={key}>{t(label, name)}<Input type='number' min={1} value={policy[key] || ''} disabled={busy} onChange={e => update(key, e.target.value)} /></label>
+                      <label key={key}>{t(label, name)}<Input aria-label={t(en, cn) + ' · ' + t(label, name)} type='number' min={1} value={policy[key] || ''} disabled={busy} onChange={e => update(key, e.target.value)} /></label>
                     ))}
                   </div>
                 ))}

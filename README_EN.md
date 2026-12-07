@@ -7,7 +7,7 @@
 An independent derivative of Electerm Web for personal self-hosting and remote administration.
 Keep the upstream terminal and file-management experience while choosing additional login protections.
 
-[![Upstream](https://img.shields.io/badge/Electerm_Web-6.0.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
+[![Upstream](https://img.shields.io/badge/Electerm_Web-6.3.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 
 [简体中文](README.md) · **English**
 
@@ -28,7 +28,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
-> **Development preview (v6.0.6-plus.67):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Live commercial CAPTCHA, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
+> **Development preview (v6.3.6-plus.69):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Live commercial CAPTCHA, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
 
 ---
 
@@ -131,3 +131,9 @@ Thanks to Electerm and the open-source contributors. Report issues in [this repo
 [Upstream](https://github.com/electerm/electerm-web) · [Roadmap](plus/ROADMAP.md) · [简体中文](README.md)
 
 </div>
+
+### Login failure protection and upstream upgrade
+
+Optional IP bans and global login pauses are disabled by default; existing backoff remains active. Defaults are 10 failed logins per source within 300 seconds (900-second ban) and 50 failures across sources within 60 seconds (60-second pause). Administrators and members share actual failed-login counters. Independent CAPTCHA retries retain separate limits. Triggering a ban does not proactively disconnect established sessions. Counters are process-local and reset on restart. Global pauses can deny access to legitimate users; retain host recovery access.
+
+Based on upstream 6.3.6, with the native Plus login security and user management retained. An external administrator login extension cannot be combined with built-in Plus CAPTCHA, MFA or IP allowlisting: conflicts are rejected rather than silently weakening authentication. Member login continues to use the Plus policy. See [development history](plus/ROADMAP.md) and the [upstream documentation](https://docs.electerm.org/).

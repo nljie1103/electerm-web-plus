@@ -39,4 +39,11 @@ jobs:
             env -i PATH="$PATH" HOME="$fixture/home" NODE_ENV=production HOST=127.0.0.1 PORT=0 ENABLE_AUTH=1 SERVER_PASS=fixture-admin-password DISABLE_LOCAL_TERMINAL=1 PLUS_SECURITY_DIR="$fixture/security" DB_PATH="$fixture/db" PLUS_KNOWN_HOSTS_PATH="$fixture/known_hosts" PLUS_BOOKMARK_ENCRYPTION=1 AUDIT_FIXTURE_DIR="$fixture" PLAYWRIGHT_CORE_PATH="$RUNNER_TEMP/plus-browser/node_modules/playwright-core/index.mjs" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/plus-chromium" BASE_PATH="$prefix" CAPTCHA_TYPE=none node plus/tests/browser-smoke.mjs
             rm -rf "$fixture"
           done
+      - name: Chromium native security settings and login guard
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          mkdir -m 700 "$fixture/home" "$fixture/db" "$fixture/security"
+          env -i PATH="$PATH" HOME="$fixture/home" NODE_ENV=production HOST=127.0.0.1 PORT=0 ENABLE_AUTH=1 SERVER_PASS=fixture-admin-password DISABLE_LOCAL_TERMINAL=1 PLUS_SECURITY_DIR="$fixture/security" DB_PATH="$fixture/db" PLUS_KNOWN_HOSTS_PATH="$fixture/known_hosts" PLUS_BOOKMARK_ENCRYPTION=1 AUDIT_FIXTURE_DIR="$fixture" PLAYWRIGHT_CORE_PATH="$RUNNER_TEMP/plus-browser/node_modules/playwright-core/index.mjs" PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/plus-chromium" BASE_PATH=/electerm CAPTCHA_TYPE=none node plus/tests/security-browser.mjs
+          rm -rf "$fixture"
       - run: git diff --check

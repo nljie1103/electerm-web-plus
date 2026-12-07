@@ -9,7 +9,10 @@ export default Store => {
     const res = window.et.memberNativePreview
       ? await memberRequest('/native/config').catch(() => null)
       : await Fetch.get(window.et.url('/api/get-constants'), null, {
-        handleErr: console.log
+        handleErr: err => {
+          store.hasLoginForm = err.status === 401 ? err.headers?.get('X-Electerm-Login-Form') === '1' : undefined
+          console.log(err)
+        }
       })
     if (res) {
       Object.assign(window.pre, res)
@@ -49,14 +52,14 @@ export default Store => {
       if (res.status === 401) {
         const detail = await res.json().catch(() => null)
         const messages = { 'password-invalid': 'incorrectPassword', 'captcha-invalid': 'incorrectCaptcha', 'mfa-invalid': 'incorrectMfa' }
-        return Object.hasOwn(messages, detail?.error) ? messages[detail.error] : credentials?.challengeId ? 'incorrectMfa' : 'loginFailed'
+        return Object.hasOwn(messages, detail?.error) ? messages[detail.error] : store.hasLoginForm ? 'incorrectPassword' : credentials?.challengeId ? 'incorrectMfa' : 'loginFailed'
       }
       if (res.status === 429) {
         store.loginRetryAfter = Math.max(1, Math.min(86400, Number(res.headers.get('Retry-After')) || 1))
         return 'tooManyAttempts'
       }
       if (!res.ok) return 'loginFailed'
-      if (window.__plusNativeCaptchaLoaded) {
+      if (window.__plusNativeCaptchaLoaded || store.hasLoginForm) {
         // A full navigation ends the pre-login third-party SDK lifecycle.
         window.location.reload()
         return ''

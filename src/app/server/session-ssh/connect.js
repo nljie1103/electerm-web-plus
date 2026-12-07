@@ -1,13 +1,14 @@
 import { sshKeysPath } from '../../common/runtime-constants.js'
 import fs from 'fs'
 import path from 'path'
+import defaultIdentities from '../../common/ssh-default-identities.js'
 import log from '../../common/log.js'
 import { bookmarkAlgorithms, canRetryWithAltAlgorithms } from '../ssh2-alg.js'
 import { Client } from '../ssh2.js'
 import proxySock from '../socks.js'
 import { maybeProxyCommand } from '../ssh-proxy-command.js'
-import { buildConnectOptions, isIdentityPublicKey } from './options.js'
-import { credentialPrompt } from './prompts.js'
+import { buildConnectOptions, isIdentityPublicKey, orderedKeyFiles, resolveKeyFile } from './options.js'
+import { askAccountPassword, credentialPrompt } from './prompts.js'
 import { handshake } from './handshake.js'
 
 function proxyMessage (session, text) {
@@ -72,19 +73,14 @@ async function connectAttempt (session, options, settings) {
   }
 }
 
-async function connectWithCredentials (session, credentials, {
-  target, upstream, keyName, forwardX11, interactiveValues, keyboardOnly = false
-}) {
+async function connectWithCredentials (session, credentials, endpoint) {
+  const { upstream, keyName, keyboardOnly } = endpoint
   const options = { ...credentials }
-  const settings = {
-    target,
-    upstream,
-    forwardX11,
-    interactiveValues,
-    savedPassword: options.password,
-    allowMfaRetry: !keyboardOnly
+  const settings = { passwordState: {}, ...endpoint, savedPassword: options.password, allowMfaRetry: !keyboardOnly }
+  if (keyboardOnly) {
+    delete options.password
+    delete options.discoverSigningKeys
   }
-  if (keyboardOnly) delete options.password
   if (!upstream) {
     if (session.altAlg) options.algorithms = bookmarkAlgorithms(session.initOptions, true)
     session.connectOptions = options
@@ -101,10 +97,10 @@ async function connectWithCredentials (session, credentials, {
       } else if (settings.allowMfaRetry && err.message === '2FA_RETRY') {
         settings.allowMfaRetry = false
         delete options.password
-      } else if (!askedPassphrase && err.message.includes('passphrase')) {
+      } else if (!options.signingFiles && !askedPassphrase && err.message.includes('passphrase')) {
         askedPassphrase = true
         const prompt = credentialPrompt(`passphrase for ${keyName || 'privateKey'}`, 'passphrase')
-        const [answer] = await session.prompts.ask(prompt, null, upstream, interactiveValues)
+        const [answer] = await session.prompts.ask(prompt, null, upstream, endpoint.interactiveValues)
         if (!answer) throw err
         options.passphrase = answer
       } else {
@@ -114,37 +110,67 @@ async function connectWithCredentials (session, credentials, {
   }
 }
 
+export function * configuredCredentials (options, files = options.identityFiles) {
+  const multipleCertificates = typeof options.certificate === 'string' && options.certificate.trim().includes('\n')
+  if (options.privateKey && (options.agent || options.password || files?.length || multipleCertificates)) {
+    // Delay inline key parsing until after agent auth. It overrides
+    // privateKeyPath, while IdentityFile entries remain eligible afterwards.
+    const { privateKey, ...base } = options
+    yield { options: { ...base, inlineSigningKey: privateKey, signingFiles: [...new Set(files || [])].filter(Boolean) } }
+    return
+  }
+  if (!files && options.privateKeyPath && (options.agent || options.password || multipleCertificates)) files = [options.privateKeyPath]
+  if (files && !options.privateKey) {
+    // The handshake advances these identities on the same connection, even
+    // when a password or one-time code has already satisfied the first factor.
+    const ordered = orderedKeyFiles(options.privateKeyPath, files)
+    yield { options: { ...options, signingFiles: [...new Set(ordered.filter(Boolean))] } }
+    return
+  }
+  yield { options: resolveKeyFile(options, 'privateKey'), keyName: options.privateKeyPath }
+}
+
 function * localCredentials (options) {
   const dir = sshKeysPath
-  if (dir && !options.privateKey && !options.password) {
+  if (dir && !options.identityFiles && !options.privateKeyPath && !options.privateKey && !options.agentIdentity) {
+    if (options.password) {
+      if (options.discoverSshKeysWithPassword !== true) {
+        yield * configuredCredentials(options)
+        return
+      }
+      const discoverSigningKeys = () => localCredentials({ ...options, password: undefined })
+      yield { options: { ...options, discoverSigningKeys } }
+      return
+    }
+    if (options.agent) {
+      // Conventional identity files still work when a desktop agent is empty.
+      // Never enumerate unrelated user-named keys after an agent attempt.
+      yield * configuredCredentials({ ...options, discoveredSigningKey: true }, defaultIdentities.map(name => path.join(dir, name)))
+      return
+    }
     let files = []
     try {
       files = fs.readdirSync(dir)
     } catch (err) {
       log.warn('could not list local SSH keys', err.message)
     }
-    for (const file of files.filter(isIdentityPublicKey)) {
-      const keyName = path.join(dir, file.slice(0, -4))
-      try {
-        const privateKey = fs.readFileSync(keyName, 'utf8')
-        yield { options: { ...options, privateKey }, keyName }
-      } catch (err) {
-        log.warn('could not read local SSH key', keyName, err.message)
-      }
-    }
+    const paths = files.filter(isIdentityPublicKey).map(file => path.join(dir, file.slice(0, -4)))
+    yield * configuredCredentials({ ...options, discoveredSigningKey: true }, paths)
+    return
   }
-  yield { options, keyName: options.privateKeyPath }
+  yield * configuredCredentials(options)
 }
 
 export async function connectEndpoint (session, base, candidates, settings) {
   const { target, upstream } = settings
+  const passwordState = {}
   let lastError
   for await (const { options, keyName } of candidates) {
     try {
-      return await connectWithCredentials(session, options, { ...settings, keyName })
+      return await connectWithCredentials(session, options, { ...settings, keyName, passwordState })
     } catch (err) {
       if (session.prompts.aborted || typeof err?.message !== 'string') throw err
-      if (options !== base && err.message.includes('passphrase')) continue
+      if (!options.signingFiles && options !== base && err.message.includes('passphrase')) continue
       if (!err.message.includes('All configured authentication methods failed')) throw err
       lastError = err
     }
@@ -154,24 +180,25 @@ export async function connectEndpoint (session, base, candidates, settings) {
   if (upstream && (base.password || base.privateKey)) throw lastError
   // Ask once after exhausting the available credentials. A rejected saved
   // password can contain a spent OTP, so only a fresh answer can be retried.
-  const prompt = credentialPrompt(`password for ${base.username}@${target.host}`, 'password')
-  const [password] = await session.prompts.ask(prompt, null, upstream, settings.interactiveValues)
+  const { password, promptId } = await askAccountPassword(session, target, base.username, settings, upstream)
   if (!password) throw lastError
-  return connectWithCredentials(session, { ...base, password }, { ...settings, keyName: base.privateKeyPath })
+  const retry = configuredCredentials({ ...base, password }).next().value.options
+  return connectWithCredentials(session, retry, { ...settings, keyName: base.privateKeyPath, passwordPromptId: promptId })
 }
 
 export async function connectFirst (session) {
   const { initOptions } = session
   const base = buildConnectOptions(initOptions)
   if (!base.username) {
-    const prompt = credentialPrompt('username', 'username', true)
-    const [username] = await session.prompts.ask(prompt, null, null, initOptions.interactiveValues)
+    const [username] = await session.prompts.ask(credentialPrompt('username', 'username', true), null, null, initOptions.interactiveValues)
     if (!username) throw new Error('An SSH username is required')
     base.username = username
   }
   return connectEndpoint(session, base, localCredentials(base), {
     target: { host: base.host, port: base.port || 22 },
     forwardX11: !initOptions.connectionHoppings?.length,
+    // Legacy hop lists start at the bookmark. New lists end there.
+    bookmarkEndpoint: !initOptions.hasHopping || !initOptions.connectionHoppings?.length,
     interactiveValues: initOptions.interactiveValues,
     keyboardOnly: !!initOptions.isMFA
   })

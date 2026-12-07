@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { isIPv4 } from 'node:net'
 import { createLoginMfa } from './login-mfa.js'
 import { createLoginGuard, loginGuardPolicy } from '../../../plus/security/login-guard.js'
@@ -6,6 +7,7 @@ import { createIpSource, createIpWhitelist } from '../../../plus/security/ip-whi
 
 const minute = 60_000
 const cookieName = 'electerm_session'
+const interrupted = Symbol('verification interrupted')
 
 function loopback (host) {
   return host === 'localhost' || host === '::1' || host === '[::1]' ||
@@ -16,7 +18,7 @@ function digest (value) {
   return createHash('sha256').update(value).digest()
 }
 
-export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifetimeMs = 12 * 60 * minute, mfaOptions, recordAudit } = {}) {
+export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifetimeMs = 12 * 60 * minute, mfaOptions, recordAudit, verificationTimeoutMs = 2 * minute, loginExtension } = {}) {
   const host = env.HOST
   const enabled = !!env.ENABLE_AUTH
   if (enabled && !env.SERVER_PASS?.trim()) {
@@ -33,10 +35,26 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     console.warn('PUBLIC_ORIGIN is unset. Checking browser origins against the request Host.')
   }
 
+  if (loginExtension) {
+    if (!enabled) throw new Error('Login extensions require ENABLE_AUTH')
+    if (typeof loginExtension.verify !== 'function' ||
+        (loginExtension.beforePassword !== undefined && typeof loginExtension.beforePassword !== 'function') ||
+        (loginExtension.challenge !== undefined && typeof loginExtension.challenge !== 'function') ||
+        (loginExtension.clientFile !== undefined && !isAbsolute(loginExtension.clientFile))) {
+      throw new Error('Invalid login extension')
+    }
+  }
+
   const ipSource = createIpSource(env)
   let whitelist = createIpWhitelist(env, ipSource)
   const securityState = {}
   let mfa = createLoginMfa({ ...env }, { ...mfaOptions, securityState })
+  function checkCompatible (engine, policy) {
+    if (loginExtension && (engine.active || ['1','true'].includes(policy.ENABLE_IP_WHITELIST))) {
+      throw new Error('External login extension cannot be combined with built-in Plus CAPTCHA, MFA or IP whitelist')
+    }
+  }
+  checkCompatible(mfa, env)
   const password = enabled ? digest(env.SERVER_PASS) : null
   function cookieOptions (req) {
     return { httpOnly: true, sameSite: 'strict', secure: req.headers.origin.startsWith('https://'), path: basePath || '/' }
@@ -142,6 +160,44 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     res.json(data)
   }
 
+  function challenge (req, res) {
+    res.set('Cache-Control', 'no-store')
+    if (!validOrigin(req)) return res.sendStatus(403)
+    return loginExtension.challenge(req, res)
+  }
+
+  function matchesPassword (req) {
+    const supplied = req.body?.password
+    return typeof supplied === 'string' && timingSafeEqual(password, digest(supplied))
+  }
+
+  async function verifyExtension (req, res) {
+    const controller = new AbortController()
+    const { promise: stopped, resolve } = Promise.withResolvers()
+    function stop () {
+      resolve(interrupted)
+      controller.abort()
+    }
+    function onClose () {
+      if (!res.writableFinished) stop()
+    }
+    const timer = setTimeout(stop, verificationTimeoutMs).unref()
+    res.once('close', onClose)
+    try {
+      if (res.destroyed) return interrupted
+      if (loginExtension.beforePassword) {
+        const ready = await Promise.race([stopped, loginExtension.beforePassword(req, controller.signal)])
+        if (ready === interrupted) return interrupted
+        if (ready !== true) return false
+      }
+      if (!matchesPassword(req)) return false
+      return await Promise.race([stopped, loginExtension.verify(req, res, controller.signal)])
+    } finally {
+      clearTimeout(timer)
+      res.off('close', onClose)
+    }
+  }
+
   async function loginImpl (req, res) {
     res.set('Cache-Control', 'no-store')
     if (!validOrigin(req)) return res.sendStatus(403)
@@ -154,45 +210,74 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const now = Date.now()
     const ip = ipSource.resolve(req) || req.socket.remoteAddress
     for (const [key, attempt] of failures) {
-      if (attempt.until <= now) failures.delete(key)
+      if (!attempt.pending && attempt.until <= now) failures.delete(key)
     }
     const attempt = failures.get(ip)
+    if (attempt?.pending) return res.set('Retry-After', '1').sendStatus(429)
     if (attempt?.retry > now || (!attempt && failures.size >= 4096)) {
       const seconds = Math.ceil(((attempt?.retry || now + minute) - now) / 1000)
       return res.set('Retry-After', String(seconds)).sendStatus(429)
     }
-    if (req.body?.mfaAction !== undefined) return current.sendAlternativeEmail(req, res, now)
+    const entry = attempt || { count: 0, until: 0 }
+    entry.pending = true
+    failures.set(ip, entry)
     const completing = req.body?.challengeId !== undefined
-    const supplied = req.body?.password
-    // Do not reveal password validity until the configured CAPTCHA passes.
-    // Keep the same failure counters and consume each verified receipt once.
-    let failure
-    if (completing) {
-      if (!(current.email || current.totp) || !current.verify(req, now)) failure = 'mfa-invalid'
-    } else if (!bypassIp && !await current.verifyCaptcha(req, now)) {
-      failure = 'captcha-invalid'
-    } else if (typeof supplied !== 'string' || !timingSafeEqual(password, digest(supplied))) {
-      failure = 'password-invalid'
-    }
-    if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
-    if (failure) {
-      const count = (failures.get(ip)?.count || 0) + 1
-      const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
-      failures.set(ip, { count, retry: now + delay, until: now + 15 * minute })
-      if (now - lastFailureAudit >= 1000) {
-        lastFailureAudit = now
-        audit('login-failure')
-      }
-      console.warn('Login failed from', ip)
-      return res.status(401).json({ error: failure })
-    }
-    if (!completing && !bypassIp && (current.email || current.totp)) return current.start(req, res, now)
-    if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.sendStatus(503)
-    failures.delete(ip)
+    try {
+      if (loginExtension) {
+        const verdict = await verifyExtension(req, res)
+        if (verdict === interrupted && !res.headersSent && !res.destroyed) return res.sendStatus(503)
+        if (res.headersSent && res.statusCode !== 401 && verdict !== false) return
+        if (verdict !== true || res.headersSent || res.destroyed) {
+          const failed = Date.now()
+          entry.count = (entry.until > failed ? entry.count : 0) + 1
+          entry.retry = failed + (entry.count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, entry.count - 5)) * 1000)
+          entry.until = failed + 15 * minute
+          if (!res.headersSent && !res.destroyed) res.sendStatus(401)
+          return
+        }
+        if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
+        if (!audit('login-success')) return res.sendStatus(503)
+        entry.count = 0
+      } else {
+        if (req.body?.mfaAction !== undefined) return await current.sendAlternativeEmail(req, res, now)
+        const supplied = req.body?.password
+        // Do not reveal password validity until the configured CAPTCHA passes.
+        // Keep the same failure counters and consume each verified receipt once.
+        let failure
+        if (completing) {
+          if (!(current.email || current.totp) || !current.verify(req, now)) failure = 'mfa-invalid'
+        } else if (!bypassIp && !await current.verifyCaptcha(req, now)) {
+          failure = 'captcha-invalid'
+        } else if (typeof supplied !== 'string' || !timingSafeEqual(password, digest(supplied))) {
+          failure = 'password-invalid'
+        }
+        if (current !== mfa || currentWhitelist !== whitelist) return res.sendStatus(409)
+        if (failure) {
+          const failed = Date.now()
+          const count = (entry.until > failed ? entry.count : 0) + 1
+          const delay = count < 5 ? 0 : Math.min(60, 2 ** Math.min(6, count - 5)) * 1000
+          Object.assign(entry, { count, retry: failed + delay, until: failed + 15 * minute })
+          if (now - lastFailureAudit >= 1000) {
+            lastFailureAudit = now
+            audit('login-failure')
+          }
+          console.warn('Login failed from', ip)
+          return res.status(401).json({ error: failure })
+        }
+        if (!completing && !bypassIp && (current.email || current.totp)) return await current.start(req, res, now)
+        if (!audit(!completing && bypassIp ? 'login-whitelist-success' : 'login-success')) return res.sendStatus(503)
+        entry.count = 0
 
+      }
+    } finally {
+      entry.pending = false
+      if (!entry.count || entry.until <= Date.now()) failures.delete(ip)
+    }
+    if (res.destroyed || res.headersSent) return
     revoke(sessionId(req))
     const id = randomBytes(32).toString('hex')
-    const session = { ...(!completing && bypassIp ? { bypassIp } : {}), origin: req.headers.origin, expires: now + lifetimeMs, lastUsed: now, sockets: new Set() }
+    const issued = Date.now()
+    const session = { ...(!completing && bypassIp ? { bypassIp } : {}), origin: req.headers.origin, expires: issued + lifetimeMs, lastUsed: issued, sockets: new Set() }
     sessions.set(id, session)
     scheduleExpiry(id, session)
     res.cookie(cookieName, id, cookieOptions(req)).json({ ok: true })
@@ -218,7 +303,10 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
   function requireSession (req, res, next) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
       (!validOrigin(req) || !matchesSessionOrigin(req))) return res.sendStatus(403)
-    if (enabled && !lookup(req)) return res.sendStatus(401)
+    if (enabled && !lookup(req)) {
+      if (loginExtension?.clientFile) res.set('X-Electerm-Login-Form', '1')
+      return res.set('Cache-Control', 'no-store').sendStatus(401)
+    }
     req.auth = { id: env.SERVER_USER || 'default_user' }
     res.set('Cache-Control', 'no-store')
     next()
@@ -237,6 +325,7 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     const nextGuard = loginGuardPolicy(effective)
     const nextWhitelist = createIpWhitelist(effective, ipSource)
     const next = createLoginMfa({ ...effective }, { ...mfaOptions, securityState })
+    checkCompatible(next, effective)
     return req => {
       loginGuard.configure(nextGuard)
       mfa = next
@@ -278,5 +367,5 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { guardLogin, widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { challenge: loginExtension?.challenge && challenge, clientFile: loginExtension?.clientFile, guardLogin, widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

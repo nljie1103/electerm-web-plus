@@ -7,7 +7,7 @@
 基于 Electerm Web 的独立增强项目，面向个人自托管与远程运维场景，
 保留原有终端与文件管理体验，按需启用登录安全功能。
 
-[![Upstream](https://img.shields.io/badge/Electerm_Web-6.0.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
+[![Upstream](https://img.shields.io/badge/Electerm_Web-6.3.6-4263eb?style=for-the-badge)](https://github.com/electerm/electerm-web) [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![License](https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge)](LICENSE)
 
 **简体中文** · [English](README_EN.md)
 
@@ -28,7 +28,7 @@
 | ⚙️ **安全设置** | 启用安全存储后，可在界面管理验证策略、测试配置及恢复上一版本设置 |
 | 🧾 **会话与审计** | 服务端 Cookie 会话、空闲及最长时限、管理员会话鉴权与安全审计 |
 
-> **开发预览（v6.0.6-plus.67）：** 默认单用户模式，可选启用多用户、独立账户及书签权限控制。普通用户可使用 /member 兼容工作台和 /member/native 原版界面预览；原版 SFTP、AI、高级书签设置及新增/删除适配尚未完成。商业验证码真实账户联调、跨架构部署和完整验收仍待完成。本仓库不是 Electerm 官方发行版，Plus 提供开发预发布版本，暂无稳定正式版；提供 Docker 源码构建及部署示例，参见 [生产部署说明](plus/PRODUCTION.md)。
+> **开发预览（v6.3.6-plus.69）：** 默认单用户模式，可选启用多用户、独立账户及书签权限控制。普通用户可使用 /member 兼容工作台和 /member/native 原版界面预览；原版 SFTP、AI、高级书签设置及新增/删除适配尚未完成。商业验证码真实账户联调、跨架构部署和完整验收仍待完成。本仓库不是 Electerm 官方发行版，Plus 提供开发预发布版本，暂无稳定正式版；提供 Docker 源码构建及部署示例，参见 [生产部署说明](plus/PRODUCTION.md)。
 
 ---
 
@@ -131,3 +131,9 @@ npm run test3
 [上游项目](https://github.com/electerm/electerm-web) · [开发路线](plus/ROADMAP.md) · [English](README_EN.md)
 
 </div>
+
+### 登录失败防护与上游升级
+
+支持单 IP 临时封禁及全局暂停新登录，均默认关闭，保留原有固定退避。默认参数为 300 秒内同一来源 10 次失败封禁 900 秒，以及 60 秒内累计 50 次失败暂停新登录 60 秒。管理员与普通用户共享实际登录失败计数；独立验证码重试仍有原来的限制。触发封禁不会主动断开现有会话。计数为单进程内存状态，重启清除。全局暂停可能影响正常用户，应保留主机恢复权限。
+
+基于官方 6.3.6，保留 Plus 的原生登录安全及用户管理。官方外部登录扩展与 Plus 内置验证码、二次验证及白名单互斥，冲突时拒绝启动或保存，不会静默降级。外部登录扩展仅用于管理员入口，普通用户仍使用 Plus 自身验证机制。详见[开发记录](plus/ROADMAP.md)和[上游文档](https://docs.electerm.org/)。

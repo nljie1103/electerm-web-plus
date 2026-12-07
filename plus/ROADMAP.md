@@ -600,3 +600,18 @@ Move them into .github/workflows with authorized credentials before claiming CI 
 - Verify resource identity and active capabilities, including in-flight file operations. Fail closed if authorization cannot be established consistently.
 - Replace obsolete build utilities with Node.js filesystem/process APIs; use ESLint and neostandard. Full and production npm audits report zero findings at validation time.
 - Real Chromium and loopback SSH tests cover unrelated-account and same-account resource changes, actual revocation, and continued authenticated access; SFTP tests cover revoked upload/list access.
+
+
+## v6.0.6-plus.68 — Login failure protection
+
+- Optional temporary per-source bans and shared global login pause, persisted configuration with immediate activation, bounded rolling counters and an administrator/member retry countdown.
+- Failure counters count actual HTTP 401 login results, not separate CAPTCHA-part retries. Existing backoff stays enabled; global pause is opt-in because of denial-of-service risk.
+
+## v6.3.6-plus.69 — Upstream migration
+
+Baseline: Plus b3769adafa084272c0067f16ee6f98cf7de6ea9b and upstream 0ea304076f4d9228c811270e847ecbe2bfce2f01.
+- Native renderer, locales, SSH, trzsz and zmodem upgraded; preserve Plus storage, member authorization, security settings and dependency hardening.
+- Integrate official administrator login extension hooks and reserve pending login checks before awaiting verification. Reject conflicts between external login extensions and built-in CAPTCHA/MFA/IP whitelist instead of replacing a policy silently.
+- Update the strict native sidebar adapter for the 6.3.6 import change; keep anchor validation.
+- Local verification: 294/294 automated tests, all 274 prior test cases retained, full npm audit with zero reported vulnerabilities, frontend build, real loopback SSH in root and subpath, native security UI/ban countdown/audit/ALTCHA testing and login, old encrypted database fixture upgrade and integrity checks. No deleted tracked files.
+- Remaining limits: live commercial provider credentials, complete manual protocol/UI coverage, cross-platform/container acceptance and soak testing are not certified. The existing restricted member native UI limitations remain; the independent extension repository is not migrated in this change.

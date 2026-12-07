@@ -11,7 +11,8 @@ import pug from 'pug'
 import { wsRoutes } from '../routes/ws.js'
 import { index } from '../lib/view.js'
 import { httpRoutes } from '../routes/http.js'
-import { applyExtensions } from '../lib/extensions.js'
+import { getConf } from '../lib/conf.js'
+import { applyExtensions, getLoginExtension } from '../lib/extensions.js'
 import morgan from 'morgan'
 import {
   basePath,
@@ -38,7 +39,10 @@ export async function createApp () {
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
   // Fail startup before serving traffic if the data store cannot be opened.
   await getDb()
+  const extensions = (await getConf()).extensions || []
+  const loginExtension = getLoginExtension(extensions)
   const auth = createBrowserAuth(process.env, basePath, {
+    loginExtension,
     recordAudit: recoveryDirectory
       ? event => {
         const store = openSecurityStore(recoveryDirectory)
@@ -149,6 +153,6 @@ export async function createApp () {
       log.error('widget css broadcast fails', e)
     }
   })
-  await applyExtensions(app, auth.requireSession)
+  await applyExtensions(app, auth.requireSession, extensions)
   return app
 }
