@@ -42,6 +42,9 @@ export async function createApp () {
   let runningRevision = loadSecuritySettings(process.env)
   if (parseCaptchaTypes(process.env.CAPTCHA_TYPE).includes('tianai')) await ensureTianai(process.env)
   const recoveryDirectory = runningRevision === null ? null : process.env.PLUS_SECURITY_DIR
+  if (['1', 'true'].includes(process.env.ENABLE_TOTP) && !recoveryDirectory) {
+    throw new Error('Administrator TOTP requires PLUS_SECURITY_DIR for persistent replay protection; disable TOTP explicitly before host-only recovery')
+  }
   // Fail startup before serving traffic if the data store cannot be opened.
   await getDb()
   const extensions = (await getConf()).extensions || []
@@ -56,6 +59,13 @@ export async function createApp () {
       : undefined,
     mfaOptions: recoveryDirectory
       ? {
+          consumeTotpStep: (secret, step) => {
+            let store
+            try {
+              store = openSecurityStore(recoveryDirectory)
+              return store.consumeTotpStep(secret, step)
+            } catch { return false } finally { store?.close() }
+          },
           consumeRecoveryCode: (code, recoverySecret) => {
             let store
             try {

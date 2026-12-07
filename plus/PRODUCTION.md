@@ -4,6 +4,8 @@
 
 ## 安装
 
+首次推荐使用根 README 的固定版本一条命令安装；也可在检出的版本目录执行 `bash plus/install.sh`。本机/SSH 隧道模式默认不额外要求公网域名；公网必须设置实际 HTTPS PUBLIC_ORIGIN，并配置反向代理。默认单容器、独立隔离服务只在显式选择时启动。详见[环境变量与可视化配置](ENVIRONMENT.md)。
+
 设置强随机管理员密码和浏览器实际 HTTPS origin（不含尾部斜杠）：
 ```sh
 export SERVER_PASS='替换为强随机密码'

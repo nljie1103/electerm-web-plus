@@ -129,7 +129,9 @@ export default function SecuritySettings () {
   const emailReady = !!emailEnrollment && /^[0-9]{6}$/.test(emailProof)
   const needsTotpProof = requiresTotpConfirmation(data?.policy, patch)
   const dirty = Object.keys(patch).length > 0
-  const canSave = !!data && dirty && !busy && (!whitelistEnabled || (ipSourceReady && whitelistEntries.length > 0)) && (!selectedProviders.includes('tianai') || !invalidTianai) &&
+  const connectionLimits = [['PLUS_MAX_CONNECTIONS', 1, 256, 64, 'Total member connections', '成员连接总上限'], ['PLUS_MAX_CONNECTIONS_PER_ACCOUNT', 1, 16, 4, 'Connections per member', '每个成员连接上限']]
+  const limitsValid = connectionLimits.every(([key, min, max]) => /^[0-9]{1,3}$/.test(policy[key]) && Number(policy[key]) >= min && Number(policy[key]) <= max)
+  const canSave = !!data && dirty && !busy && limitsValid && (!whitelistEnabled || (ipSourceReady && whitelistEntries.length > 0)) && (!selectedProviders.includes('tianai') || !invalidTianai) &&
     (!mfaEnabled || policy.ENABLE_EMAIL_2FA === '1' || policy.ENABLE_TOTP === '1') && (!needsEmailProof || emailReady) &&
     (!needsTotpProof || (validTotpProof(totpProof) && (!Object.hasOwn(patch, 'TOTP_SECRET') || !!enrollmentUri)))
   const resetField = key => {
@@ -374,15 +376,31 @@ export default function SecuritySettings () {
     const challenge = captchaTest
     const proof = captchaProof
     const current = activeTest.current
-    clearCaptchaTest(false)
+    if (!challenge || !current) return
+    setCaptchaTest(null)
+    setCaptchaProof({})
     setTestMessage(null)
     try {
-      const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, requestId: current?.requestId, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
+      const response = await request(url + '/captcha-test/verify', 'POST', { revision: challenge.revision, requestId: current.requestId, captchaId: challenge.id, captchaAnswer: captchaPayload(challenge, proof) })
+      if (activeTest.current !== current) return
       if (!response.ok) return captchaTestFailure(response, true)
-      setTestMessage({ type: 'success', text: t('Provider server verified the CAPTCHA. Current configuration tested.', '提供商服务端验证通过，已测试当前配置。') })
+      const result = await response.json()
+      const refreshed = await request(url)
+      if (activeTest.current !== current) return
+      if (!refreshed.ok) throw new Error('Settings refresh failed')
+      const latest = await refreshed.json()
+      if (activeTest.current !== current) return
+      setData(latest)
+      if (result.verified !== true || result.revision !== challenge.revision || latest.revision !== challenge.revision) {
+        setTestMessage({ type: 'error', text: t('Settings changed. Start a new test.', '配置版本已变化，请重新测试。') })
+        return
+      }
+      setTestMessage({ type: 'success', text: t('Provider server verified configuration revision ', '提供商服务端验证通过，已验证配置版本 ') + result.revision })
     } catch {
       sendTestCancellation(current)
-      setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
+      if (activeTest.current === current) setTestMessage({ type: 'error', text: t('Test request failed. Check the connection.', '测试请求失败，请检查网络连接。') })
+    } finally {
+      if (activeTest.current === current) activeTest.current = null
     }
   })
   const captchaTestError = code => {
@@ -667,6 +685,25 @@ export default function SecuritySettings () {
                 <p className='plus-security-muted'>{t('Available after TOTP is active. Replacing codes invalidates the old ones.', '身份验证器绑定生效后可生成，替换会使旧恢复码失效。')}</p>
                 <Button disabled={busy || data.restartRequired || data.policy.ENABLE_TOTP !== '1' || dirty} onClick={generateRecovery}>{t('Generate / replace recovery codes', '生成 / 替换恢复码')}</Button>
                 {recoveryCodes.length > 0 && <Alert type='warning' message={t('Copy these codes now; shown once and each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Member connection limits', '成员连接容量')}</h3></div>
+                <p className='plus-security-muted'>{t('Limits apply to new member connections. Saving security settings may revoke existing member sessions. Changes do not alter resource permissions.', '容量限制适用于新成员连接；保存安全设置可能撤销现有成员会话，不改变资源授权。')}</p>
+                <div className='plus-security-grid'>
+                  {connectionLimits.map(([key, min, max, fallback, en, cn]) => (
+                    <div key={key} className='plus-security-field'>
+                      <label htmlFor={'plus-' + key}>{t(en, cn)}</label>
+                      <Input id={'plus-' + key} aria-label={t(en, cn)} type='number' min={min} max={max} step={1} disabled={busy} value={policy[key] ?? String(fallback)} onChange={e => update(key, e.target.value)} />
+                      <div className='plus-security-muted'>{key} · {min}–{max}</div>
+                    </div>
+                  ))}
+                </div>
+                {!limitsValid && <Alert type='error' message={t('Enter valid connection limits.', '请输入有效的连接容量限制。')} />}
+              </section>
+              <section className='plus-security-section'>
+                <div className='plus-security-heading'><h3>{t('Deployment and environment', '部署与环境变量')}</h3><Tag>{t('Host only', '主机管理')}</Tag></div>
+                <p className='plus-security-muted'>{t('Login policies, provider credentials, mail, TOTP and member limits are editable above. The settings below define startup, network trust or private storage; change them on the host and restart. Secrets and private paths are not displayed.', '登录策略、验证码密钥、邮箱、TOTP 和成员容量均可在上方修改。以下参数涉及启动、网络信任或私有存储，请在主机修改后重启。密钥和私有路径不显示。')}</p>
+                <Collapse ghost items={[{ key: 'deployment', label: t('View startup parameters', '查看启动参数'), children: <div className='plus-security-grid'>{Object.entries(data.deployment || {}).map(([key, item]) => <div className='plus-security-field' key={key}><label>{key}</label><Input readOnly aria-label={key} value={Object.hasOwn(item, 'value') ? item.value || t('Unset', '未设置') : item.configured ? t('Configured (hidden)', '已配置（隐藏）') : t('Unset', '未设置')} /></div>)}</div> }]} />
               </section>
               <section className='plus-security-section'>
                 <div className='plus-security-heading'><h3>{t('Security audit and recovery', '安全审计与配置恢复')}</h3></div>

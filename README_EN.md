@@ -28,7 +28,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
-> **Development preview (v6.3.6-plus.71):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Official commercial SDKs remain the default; isolated management tests are experimental and optional, with no additional container required by default. Live provider verification, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
+> **Development preview (v6.3.6-plus.72):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Official commercial SDKs remain the default; isolated management tests are experimental and optional, with no additional container required by default. Live provider verification, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
 
 ---
 
@@ -48,6 +48,19 @@ Installation, focused tests and the production frontend build have been verified
 <a id="quick-start"></a>
 
 ## 🚀 Quick start
+
+### One-command Docker installation (recommended)
+
+On Linux with Git, Docker Engine, Compose 2.24+ and OpenSSL:
+
+```bash
+git clone --depth 1 --branch v6.3.6-plus.72 https://github.com/nljie1103/electerm-web-plus.git && cd electerm-web-plus && bash plus/install.sh
+```
+
+Builds from the pinned release, generates a strong administrator password in a private .env file, starts one application container and waits for health. Access host loopback at 127.0.0.1:5577 locally or over SSH forwarding. For public HTTPS, configure a reverse proxy and PUBLIC_ORIGIN; see [production deployment](plus/PRODUCTION.md). Existing .env is preserved; cold-backup the full volume before upgrading. The first build requires network access and build resources.
+
+**Visual settings:** Login Security manages CAPTCHA, SMTP, TOTP, allowlists, login protection and member capacity. Deployment and environment shows allowlisted startup settings without revealing secrets. See [environment variable reference](plus/ENVIRONMENT.md) and [.sample.env](.sample.env).
+
 
 > **Security:** Leaving `ENABLE_AUTH` unset or empty allows anonymous access; any nonempty value enables password authentication. Configure a unique strong password first. Remote access requires HTTPS, a pinned `PUBLIC_ORIGIN`, restricted backend access, and preferably disabled local terminals. Never expose a development machine's terminal directly.
 

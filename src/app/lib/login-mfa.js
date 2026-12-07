@@ -38,7 +38,7 @@ function clean (map, now) {
 function bound (entry, req, now) {
   return entry && entry.expires > now && entry.ip === req.socket.remoteAddress && entry.origin === req.headers.origin
 }
-export function createLoginMfa (env, { characterFactory = generateCharacterCaptcha, altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode, securityState = {} } = {}) {
+export function createLoginMfa (env, { characterFactory = generateCharacterCaptcha, altchaProvider, sendEmail, cloudProvider, cloudProviders = {}, tianaiProvider, consumeRecoveryCode, consumeTotpStep, securityState = {} } = {}) {
   const types = parseCaptchaTypes(env.CAPTCHA_TYPE)
   const tianaiTypes = parseTianaiTypes(env.TIANAI_TYPE || 'SLIDER')
   const tianaiMode = parseTianaiMode(env.TIANAI_MODE)
@@ -450,8 +450,14 @@ export function createLoginMfa (env, { characterFactory = generateCharacterCaptc
         const delta = authenticator.validate({ token: code, timestamp: now, window: 1 })
         if (delta === null) return false
         const step = Math.floor(now / 30000) + delta
-        if (step <= securityState.lastTotpStep) return false
-        securityState.lastTotpStep = step
+        if (typeof consumeTotpStep === 'function') {
+          try {
+            if (consumeTotpStep(authenticator.secret.base32, step) !== true) return false
+          } catch { return false }
+        } else {
+          if (step <= securityState.lastTotpStep) return false
+          securityState.lastTotpStep = step
+        }
       }
     }
     securityState.verificationFailures--

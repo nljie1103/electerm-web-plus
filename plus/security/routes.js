@@ -1,8 +1,9 @@
 import { ensureTianai, tianaiStatus, isExternalTianai } from '../tianai/managed.js'
 import { loginGuardPolicy } from './login-guard.js'
 import { captchaTestEnvironment } from '../captcha/test-origin.js'
+import { memberConnectionLimits } from '../auth/connection-limits.js'
+import { deploymentFieldStatus } from './deployment-fields.js'
 import { parseCaptchaTypes } from '../captcha/types.js'
-import { createHash } from 'node:crypto'
 import { createLoginMfa, createTotp } from '../../src/app/lib/login-mfa.js'
 import { sendSmtpTest, smtpFailure } from './smtp.js'
 import { openSecurityStore } from './store.js'
@@ -52,7 +53,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
   const lastCaptchaTests = new Map()
   const testRequests = []
   let generatingTests = 0
-  const cookieBinding = req => createHash('sha256').update(req.headers.cookie || '').digest('hex')
+  const cookieBinding = req => auth.managementSessionBinding(req)
   const testPath = '/api/plus/security-settings/captcha-test'
   const commercialFields = {
     tencent: ['TENCENT_APP_ID', 'TENCENT_APP_SECRET', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY'],
@@ -79,6 +80,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
     for (const [key, entry] of captchaTests) if (entry.expires <= now) captchaTests.delete(key)
     while (testRequests.length && testRequests[0] <= now - 60000) testRequests.shift()
     const binding = cookieBinding(req)
+    if (!binding) return res.sendStatus(401)
     cleanCancelledTests(now)
     if (body.requestId && cancelledTests.has(cancellationKey(binding, body))) return testError(res, 409, 'test-expired')
     if (captchaTests.get(binding)?.generating || generatingTests >= 4) return rateLimited(res, 1000)
@@ -133,6 +135,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         !Number.isSafeInteger(body.revision) || typeof body.requestId !== 'string' ||
         !/^[a-f0-9]{32}$/.test(body.requestId)) return testError(res, 400, 'invalid-test-request')
     const binding = cookieBinding(req)
+    if (!binding) return res.sendStatus(401)
     const entry = captchaTests.get(binding)
     if (entry?.requestId === body.requestId && entry.revision === body.revision) captchaTests.delete(binding)
     const now = Date.now()
@@ -149,6 +152,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       !Object.hasOwn(body, 'captchaId') || !Object.hasOwn(body, 'captchaAnswer') ||
       !Number.isSafeInteger(body.revision)) return testError(res, 400, 'invalid-test-request')
     const binding = cookieBinding(req)
+    if (!binding) return res.sendStatus(401)
     const entry = captchaTests.get(binding)
     if (!entry || entry.generating || entry.expires <= Date.now() || entry.revision !== body.revision || entry.requestId !== body.requestId) return testError(res, 409, 'test-expired')
     // Consume before asynchronous verification; a test never creates a login session.
@@ -159,7 +163,18 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       if (store.read().revision !== entry.revision) return testError(res, 409, 'test-revision-conflict')
     } catch { return testError(res, 503, 'test-storage-unavailable') } finally { store?.close() }
     try {
-      if (await entry.mfa.verifyCaptcha(req, Date.now()) !== true) return testError(res, 401, 'test-proof-rejected')
+      const verified = await entry.mfa.verifyCaptcha(req, Date.now())
+      // The provider is asynchronous: cancellation, logout, timeout or a
+      // settings change may have occurred while the provider was responding.
+      if (cookieBinding(req) !== binding) return res.sendStatus(401)
+      cleanCancelledTests(Date.now())
+      if (entry.expires <= Date.now() || (entry.requestId && cancelledTests.has(cancellationKey(binding, entry)))) return testError(res, 409, 'test-expired')
+      let latest
+      try {
+        latest = openSecurityStore(directory)
+        if (latest.read().revision !== entry.revision) return testError(res, 409, 'test-revision-conflict')
+      } catch { return testError(res, 503, 'test-storage-unavailable') } finally { latest?.close() }
+      if (verified !== true) return testError(res, 401, 'test-proof-rejected')
       res.json({ verified: true, revision: entry.revision })
     } catch { testError(res, 503, 'test-provider-unavailable') }
   })
@@ -170,7 +185,10 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
       const snapshot = store.read()
       const saved = store.publicSettings(snapshot)
       const effective = { ...bootstrapEnv, ...saved.settings }
+      const limits = memberConnectionLimits(effective)
       const policy = {
+        PLUS_MAX_CONNECTIONS: String(limits.maxConnections),
+        PLUS_MAX_CONNECTIONS_PER_ACCOUNT: String(limits.maxPerAccount),
         ...loginGuardPolicy(effective),
         ENABLE_IP_WHITELIST: ['1', 'true'].includes(effective.ENABLE_IP_WHITELIST) ? '1' : '0',
         IP_WHITELIST: effective.IP_WHITELIST || '',
@@ -181,7 +199,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
         ENABLE_TOTP: ['1', 'true'].includes(effective.ENABLE_TOTP) ? '1' : '0',
         MFA_MODE: effective.MFA_MODE ?? 'all'
       }
-      res.json({ ...saved, policy, ipWhitelist: auth.ipWhitelistStatus(req), credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), tianaiService: tianaiStatus(bootstrapEnv), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
+      res.json({ ...saved, policy, deployment: deploymentFieldStatus(bootstrapEnv), ipWhitelist: auth.ipWhitelistStatus(req), credentialStatus: credentialStatus(bootstrapEnv, snapshot.value), tianaiService: tianaiStatus(bootstrapEnv), hasPrevious: store.hasPrevious(), recoveryCount: store.recoveryCount(), runningRevision, restartRequired: saved.revision !== runningRevision })
     } catch {
       res.sendStatus(503)
     } finally {
@@ -266,6 +284,7 @@ export function mountSecuritySettings (app, auth, env, runningRevision, bootstra
               throw err
             }
             loginGuardPolicy(effective)
+            memberConnectionLimits(effective)
             const nextMfa = createLoginMfa(effective)
             if (needsEmailEnrollment(before, effective)) {
               proofRequired = true

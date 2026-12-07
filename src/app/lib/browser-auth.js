@@ -365,9 +365,16 @@ export function createBrowserAuth (env, basePath, { idleMs = 30 * minute, lifeti
       (!session.bypassIp || !assetRequest || ipSource.resolve(assetRequest) === session.bypassIp)
   }
 
+  // Only the authenticated, server-issued session identity binds management tests.
+  // Unrelated browser cookies and their order are not identity material.
+  function managementSessionBinding (req) {
+    if (!enabled || !lookup(req, false) || !validOrigin(req) || !matchesSessionOrigin(req)) return null
+    return digest(sessionId(req)).toString('hex')
+  }
+
   function ipWhitelistStatus (req) {
     return { source: ipSource.mode, currentIp: ipSource.resolve(req), matched: !!whitelist.matches(req) }
   }
 
-  return { challenge: loginExtension?.challenge && challenge, clientFile: loginExtension?.clientFile, guardLogin, widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
+  return { managementSessionBinding, challenge: loginExtension?.challenge && challenge, clientFile: loginExtension?.clientFile, guardLogin, widgetAssetSession, login, captcha, verifyCaptchaPart, logout, validOrigin, hasAdminSession: req => enabled && !!lookup(req, false), ipWhitelistStatus, auditWhitelistLogin: () => audit('login-whitelist-success'), requireSession, requireManagementSession, prepareMfa, verifyClient, trackSocket }
 }

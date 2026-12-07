@@ -37,8 +37,8 @@ function connectionOptions (row) {
   return options
 }
 
-export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, knownHostsPath, createClient = () => new Client(), maxConnections = 64, pollMs = 1000, openTimeoutMs = 20000 } = {}) {
-  if (typeof dbAction !== 'function' || !Buffer.isBuffer(grantKey) || grantKey.length !== 32 || typeof sessions?.attach !== 'function' || typeof policy?.read !== 'function' || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 || !Number.isInteger(pollMs) || pollMs < 50 || pollMs > 5000 || !Number.isInteger(openTimeoutMs) || openTimeoutMs < 50 || openTimeoutMs > 60000) throw new TypeError('Restricted SSH dependencies required')
+export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, knownHostsPath, createClient = () => new Client(), maxConnections = 64, getMaxConnections = () => maxConnections, pollMs = 1000, openTimeoutMs = 20000 } = {}) {
+  if (typeof dbAction !== 'function' || !Buffer.isBuffer(grantKey) || grantKey.length !== 32 || typeof sessions?.attach !== 'function' || typeof policy?.read !== 'function' || typeof getMaxConnections !== 'function' || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 || !Number.isInteger(pollMs) || pollMs < 50 || pollMs > 5000 || !Number.isInteger(openTimeoutMs) || openTimeoutMs < 50 || openTimeoutMs > 60000) throw new TypeError('Restricted SSH dependencies required')
   const handles = new Map()
   async function currentBookmark (bookmarkId, resourceId) {
     const row = await dbAction('bookmarks', 'findOne', { _id: bookmarkId })
@@ -90,7 +90,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     return false
   }
   async function open ({ sessionId, origin, bookmarkId, resourceId, cols = 80, rows = 24, mode = 'auto', onData, onClose }) {
-    if (!['auto', 'ssh', 'sftp'].includes(mode) || !bookmarkIdValid(bookmarkId) || !idValid(resourceId) || !validSize(cols, rows) || typeof onData !== 'function' || typeof onClose !== 'function' || handles.size >= maxConnections) throw new Error('SSH connection denied')
+    if (!['auto', 'ssh', 'sftp'].includes(mode) || !bookmarkIdValid(bookmarkId) || !idValid(resourceId) || !validSize(cols, rows) || typeof onData !== 'function' || typeof onClose !== 'function' || handles.size >= getMaxConnections()) throw new Error('SSH connection denied')
     const revision = policy.read().revision
     if (!await sessions.allowed(sessionId, origin, 'resource:view', resourceId) ||
       !await sessions.allowed(sessionId, origin, 'resource:connect', resourceId)) throw new Error('SSH connection denied')
@@ -100,7 +100,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     const terminalEnabled = mode !== 'sftp' && row.enableSsh !== false && await sessions.allowed(sessionId, origin, 'terminal:input', resourceId)
     const sftpEnabled = mode !== 'ssh' && row.enableSftp !== false && await sessions.allowed(sessionId, origin, 'sftp:list', resourceId)
     if (!terminalEnabled && !sftpEnabled) throw new Error('SSH connection denied')
-    if (handles.size >= maxConnections || policy.read().revision !== revision) throw new Error('SSH connection denied')
+    if (handles.size >= getMaxConnections() || policy.read().revision !== revision) throw new Error('SSH connection denied')
     const id = randomUUID()
     const entry = { id, sessionId, origin, bookmarkId, resourceId, onClose, closed: false, terminalEnabled, sftpEnabled }
     handles.set(id, entry)

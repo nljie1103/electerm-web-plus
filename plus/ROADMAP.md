@@ -625,3 +625,11 @@ Baseline: Plus b3769adafa084272c0067f16ee6f98cf7de6ea9b and upstream 0ea304076f4
 - REV-005: cancel exact session-bound test requests on cancel, navigation, error and expiry; bounded cancellation markers prevent reordered generation from resurrecting a cancelled test.
 - REV-006: distinguish mail, audit, extension and generic service errors without exposing internal exception details.
 - Local verification of code 5062fe3: 312/312 unit tests, npm audit 0 reported vulnerabilities, production renderer build, three Chromium scripts (root, subpath, security) passed. Real isolated rendering: GeeTest displayed its widget, Tencent and Google failed to load their challenge; earlier Turnstile and hCaptcha rendering succeeded. No complete real commercial isolated proof validation was obtained. Commercial end-to-end verification, full browser mail-cooldown/MFA-expiry scenarios and clean image/production acceptance remain pending. Development prerelease only, not a production-stable certification. This change does not implement the separately documented native-member SFTP/AI/advanced bookmark gaps.
+
+## v6.3.6-plus.72 — Deployment and independent review follow-up
+
+- AUD-71-01: management CAPTCHA tests use authenticated session identity rather than the entire Cookie header.
+- AUD-71-02: recheck session, cancellation, deadline and settings revision after asynchronous vendor verification; UI reports the verified revision and refreshes the saved configuration.
+- AUD-71-03: atomically persist the administrator TOTP accepted time step per keyed authenticator identity in SQLite; administrator TOTP requires persistent security storage.
+- Add editable member capacity limits, a redacted host-only deployment overview, documented environment variables, and a one-command source-based Compose installer. Default deployment remains one application container.
+- Local verification: 314/314 unit tests, npm audit zero reported vulnerabilities, production frontend build, root and subpath Chromium SSH regression and ten security browser scenarios passed. Compose configuration and installer syntax passed. Clean .72 Docker deployment, full real commercial CAPTCHA, actual SMTP/MFA end-to-end and remaining production acceptance are not certified.

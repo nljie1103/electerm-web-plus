@@ -1,5 +1,6 @@
 import { createIpWhitelist } from './ip-whitelist.js'
 import { openSecurityStore } from './store.js'
+import { memberConnectionLimits } from '../auth/connection-limits.js'
 import { createLoginMfa } from '../../src/app/lib/login-mfa.js'
 
 // Explicit opt-in preserves existing installations. Recovery is host-only.
@@ -11,6 +12,7 @@ export function loadSecuritySettings (env) {
   try {
     const { revision, value } = store.read()
     const effective = { ...env, ...value }
+    memberConnectionLimits(effective)
     createIpWhitelist(effective)
     createLoginMfa(effective)
     Object.assign(env, value)

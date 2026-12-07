@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, lstatSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -6,6 +6,7 @@ import { parseTianaiTypes, parseTianaiMode, parseMfaMode } from '../captcha/tian
 import { loginGuardDefaults, validateLoginGuardField } from './login-guard.js'
 import { parseWhitelist } from './ip-whitelist.js'
 import { parseCaptchaTypes } from '../captcha/types.js'
+import { memberLimitFields, memberConnectionLimits } from '../auth/connection-limits.js'
 
 const recoveryDigest = (secret, code) => createHash('sha256').update(JSON.stringify(['electerm-plus/recovery/v1', secret, code])).digest('hex')
 const validRecoveryCode = code => typeof code === 'string' && code.length === 32 && !/[^a-f0-9]/.test(code)
@@ -16,6 +17,7 @@ const aad = Buffer.from('electerm-web-plus/security-settings/v1')
 const secretFields = new Set(['SMTP_PASS', 'TOTP_SECRET', 'TENCENT_SECRET_KEY', 'TENCENT_SECRET_ID', 'TENCENT_APP_SECRET', 'GEETEST_KEY', 'TURNSTILE_SECRET_KEY', 'HCAPTCHA_SECRET_KEY', 'RECAPTCHA_API_KEY'])
 const fields = new Set([
   ...Object.keys(loginGuardDefaults),
+  ...Object.keys(memberLimitFields),
   'ENABLE_IP_WHITELIST', 'IP_WHITELIST', 'CAPTCHA_TYPE', 'ENABLE_EMAIL_2FA', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER',
   'SMTP_PASS', 'SMTP_FROM', 'AUTH_EMAIL', 'ENABLE_TOTP', 'TOTP_SECRET',
   'TENCENT_REGION', 'TENCENT_APP_ID', 'TENCENT_SECRET_ID', 'TENCENT_SECRET_KEY', 'TENCENT_APP_SECRET',
@@ -30,6 +32,7 @@ function validate (value, legacy = false) {
       throw new TypeError('Invalid settings field')
     }
     validateLoginGuardField(key, v)
+    if (Object.hasOwn(memberLimitFields, key)) memberConnectionLimits({ [key]: v })
     if (key === 'TENCENT_REGION' && !['cn', 'intl'].includes(v)) throw new TypeError('Invalid Tencent region')
     if (key === 'TIANAI_TYPE') parseTianaiTypes(v)
     if (key === 'TIANAI_MODE') parseTianaiMode(v)
@@ -75,7 +78,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
   privatePath(dbPath)
   const db = new DatabaseSync(dbPath)
   try {
-    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS security_previous (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS recovery_codes (digest TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS security_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, revision INTEGER NOT NULL)')
+    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS security_settings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS security_previous (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, data BLOB NOT NULL); CREATE TABLE IF NOT EXISTS recovery_codes (digest TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS admin_totp_steps (identity TEXT PRIMARY KEY, step INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS security_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, revision INTEGER NOT NULL)')
     const get = db.prepare('SELECT revision,data FROM security_settings WHERE id=1')
     const put = db.prepare('INSERT INTO security_settings(id,revision,data) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data')
     const previous = db.prepare('SELECT revision,data FROM security_previous WHERE id=1')
@@ -84,6 +87,17 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
     const addRecovery = db.prepare('INSERT INTO recovery_codes VALUES (?)')
     const consumeRecovery = db.prepare('DELETE FROM recovery_codes WHERE digest=?')
     const countRecovery = db.prepare('SELECT COUNT(*) AS count FROM recovery_codes')
+    // Conditional UPSERT is one atomic SQLite write across store handles.
+    // Keep prior key identities on rotation so restoring an old configuration
+    // does not reset that authenticator's accepted time step.
+    const recordTotpStep = db.prepare('INSERT INTO admin_totp_steps(identity,step) VALUES(?,?) ON CONFLICT(identity) DO UPDATE SET step=excluded.step WHERE excluded.step > admin_totp_steps.step')
+    function consumeTotpStep (secret, step) {
+      if (typeof secret !== 'string' || !Number.isSafeInteger(step) || step < 0) return false
+      const canonical = secret.toUpperCase().replace(/=+$/, '')
+      if (!/^[A-Z2-7]+$/.test(canonical) || canonical.length < 32 || canonical.length > 4096) return false
+      const identity = createHmac('sha256', key).update('electerm-plus/admin-totp-step/v1:' + canonical).digest('hex')
+      return recordTotpStep.run(identity, step).changes === 1
+    }
     const addAudit = db.prepare('INSERT INTO security_audit(at,event,revision) VALUES (?,?,?)')
     const trimAudit = db.prepare('DELETE FROM security_audit WHERE seq <= (SELECT MAX(seq) FROM security_audit) - ?')
     const getAudit = db.prepare('SELECT seq,at,event,revision FROM security_audit WHERE seq < ? ORDER BY seq DESC LIMIT ?')
@@ -195,7 +209,7 @@ export function openSecurityStore (directory, { validateEffective } = {}) {
     }
     // Authenticate existing data before allowing callers to proceed.
     read()
-    return Object.freeze({ read, previewPrevious, publicSettings, recordAudit, listAudit, hasPrevious: () => !!previous.get(), generateRecoveryCodes, consumeRecoveryCode, recoveryCount: () => countRecovery.get().count, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
+    return Object.freeze({ read, previewPrevious, publicSettings, recordAudit, listAudit, hasPrevious: () => !!previous.get(), generateRecoveryCodes, consumeRecoveryCode, consumeTotpStep, recoveryCount: () => countRecovery.get().count, save: (revision, patch) => update(revision, patch), restore: revision => update(revision, null, true), close: () => db.close() })
   } catch (err) {
     db.close()
     throw err

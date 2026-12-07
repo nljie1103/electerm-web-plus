@@ -108,3 +108,32 @@ test('restore validates previous settings before committing', t => {
   assert.throws(() => store.restore(2), /Rejected/)
   assert.deepEqual(store.read(), { revision: 2, value: { CAPTCHA_TYPE: 'none' } })
 })
+
+test('admin TOTP time-step state persists across reopened stores and key identities', t => {
+  const dir = directory(t)
+  const identityA = 'A'.repeat(32)
+  const identityB = 'B'.repeat(32)
+  let s = openSecurityStore(dir)
+  assert.equal(s.consumeTotpStep(identityA, 100), true)
+  assert.equal(s.consumeTotpStep(identityA, 100), false)
+  s.close()
+  s = openSecurityStore(dir)
+  try {
+    assert.equal(s.consumeTotpStep(identityA.toLowerCase() + '=', 100), false)
+    assert.equal(s.consumeTotpStep(identityA, 99), false)
+    assert.equal(s.consumeTotpStep(identityA, 101), true)
+    assert.equal(s.consumeTotpStep(identityB, 100), true)
+    assert.equal(s.consumeTotpStep(identityA, 100), false)
+    assert.equal(s.consumeTotpStep(identityA, -1), false)
+  } finally { s.close() }
+})
+
+test('member limits persist with server-side bounds', t => {
+  const s = openSecurityStore(directory(t))
+  t.after(() => s.close())
+  assert.equal(s.save(0, { PLUS_MAX_CONNECTIONS: '32', PLUS_MAX_CONNECTIONS_PER_ACCOUNT: '3' }), 1)
+  assert.equal(s.read().value.PLUS_MAX_CONNECTIONS, '32')
+  assert.throws(() => s.save(1, { PLUS_MAX_CONNECTIONS: '257' }))
+  assert.throws(() => s.save(1, { PLUS_MAX_CONNECTIONS_PER_ACCOUNT: '17' }))
+  assert.equal(s.read().revision, 1)
+})

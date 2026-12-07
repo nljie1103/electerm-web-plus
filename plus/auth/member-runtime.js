@@ -13,6 +13,7 @@ import { createRestrictedSsh } from './restricted-ssh.js'
 import { createMemberBookmarkEditor } from './member-bookmarks.js'
 import { createBookmarkScope } from './bookmark-roles.js'
 import { openMemberFactors } from './member-factors.js'
+import { memberConnectionLimits } from './connection-limits.js'
 
 const path = '/api/plus/member'
 const cookie = 'electerm_member'
@@ -27,10 +28,7 @@ const getCookie = (req, name) => (req.headers.cookie || '').split(';').map(v => 
 export function mountMemberRuntime (app, auth, directory, accountStore, dbAction, env, basePath = '', { runtimeFactory = createRestrictedSsh, mfaOptions, bookmarkWrite, bookmarkWriteAvailable = async () => !!bookmarkWrite, terminalLeaseMs = 120000 } = {}) {
   if (!directory || !accountStore) return null
   if (!Number.isInteger(terminalLeaseMs) || terminalLeaseMs < 100 || terminalLeaseMs > 600000) throw new TypeError('Invalid terminal lease')
-  const maxConnections = Number(env.PLUS_MAX_CONNECTIONS || 64)
-  const maxPerAccount = Number(env.PLUS_MAX_CONNECTIONS_PER_ACCOUNT || 4)
-  if (!Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 256 ||
-      !Number.isInteger(maxPerAccount) || maxPerAccount < 1 || maxPerAccount > 16) throw new Error('Invalid member connection limits')
+  memberConnectionLimits(env)
   const modeFile = resolve(directory, 'member-mode.json')
   let enabled = false
   if (existsSync(modeFile)) {
@@ -50,7 +48,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
       const factors = openMemberFactors(dataDirectory, grantKey)
       const sessions = createAccountSessions({ accounts, policy })
       const catalog = createBookmarkCatalog(dbAction, grantKey)
-      const runtime = runtimeFactory({ dbAction, grantKey, sessions, policy, maxConnections })
+      const runtime = runtimeFactory({ dbAction, grantKey, sessions, policy, maxConnections: memberConnectionLimits(env).maxConnections, getMaxConnections: () => memberConnectionLimits(env).maxConnections })
       const nativeProfiles = openNativeProfiles(dataDirectory)
       return { accounts, policy, factors, sessions, catalog, runtime, nativeProfiles, edit: createMemberBookmarkEditor(dbAction, bookmarkWrite, grantKey) }
     })().catch(err => { opening = undefined; throw err })
@@ -307,6 +305,7 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
   }
   app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin, principal }) => {
     if (!(exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows']) || (exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows', 'mode']) && ['auto', 'ssh', 'sftp'].includes(req.body.mode)))) return res.sendStatus(400)
+    const { maxConnections, maxPerAccount } = memberConnectionLimits(env)
     if (terminals.size >= maxConnections || [...terminals.values()].filter(t => t.sid === sid || t.owner === principal.id).length >= maxPerAccount) return res.set('Retry-After', '2').sendStatus(429)
     const id = token()
     const entry = { sid, owner: principal.id, bookmarkId: req.body.bookmarkId, resourceId: req.body.resourceId, buffer: [], bytes: 0, runtimeId: null, closed: false }
