@@ -28,7 +28,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
-> **Development preview:** Single-user operation only. Account, role and credential-vault foundations are not fully integrated; multi-user mode cannot be enabled. Live commercial CAPTCHA, cross-architecture deployments and complete browser acceptance remain pending. This is not an official Electerm distribution. No stable Plus Release or public Docker image is available.
+> **Development preview (v6.0.6-plus.64):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Live commercial CAPTCHA, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. No stable Plus Release or public Docker image is available.
 
 ---
 
@@ -51,7 +51,7 @@ Installation, focused tests and the production frontend build have been verified
 
 > **Security:** Leaving `ENABLE_AUTH` unset or empty allows anonymous access; any nonempty value enables password authentication. Configure a unique strong password first. Remote access requires HTTPS, a pinned `PUBLIC_ORIGIN`, restricted backend access, and preferably disabled local terminals. Never expose a development machine's terminal directly.
 
-Linux (Debian/Ubuntu, Bash) source installation; GitHub repository access is required. Installation and build commands follow the verified container build procedure; the complete host procedure below has not been independently retested.
+Linux (Debian/Ubuntu, Bash) source installation; the public source can be cloned directly. Installation and build commands follow the verified container build procedure; the complete host procedure below has not been independently retested.
 
 ```bash
 sudo apt-get install -y git python3 make g++ fontconfig fonts-dejavu-core openssl
