@@ -70,11 +70,23 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
       const entry = lookup(id, origin, touch)
       const handle = entry?.resources.get(handleId)
       if (!handle || !['terminal:input', 'sftp:list', 'sftp:download', 'sftp:upload', 'sftp:delete'].includes(action)) return false
-      if (!await allowed(id, origin, 'resource:connect', handle.resourceId, touch)) {
-        revoke(id)
-        return false
+      // Recheck on concurrent policy changes before treating a denial as
+      // final. A transient revision conflict must not detach an unrelated
+      // resource, and an unstable policy must never authorize an operation.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const revision = policy.read?.().revision
+        const connect = await allowed(id, origin, 'resource:connect', handle.resourceId, touch)
+        const permitted = connect && await allowed(id, origin, action, handle.resourceId, touch)
+        if (lookup(id, origin, false)?.resources.get(handleId) !== handle) return false
+        if (policy.read?.().revision !== revision) continue
+        if (!connect) {
+          // A resource grant is not an account-wide login grant.
+          entry.resources.delete(handleId)
+          try { handle.close() } catch { /* ownership removed */ }
+        }
+        return permitted
       }
-      return await allowed(id, origin, action, handle.resourceId, touch) && lookup(id, origin, false)?.resources.get(handleId) === handle
+      return false
     },
     detach (id, origin, handleId) {
       const entry = lookup(id, origin)
@@ -89,8 +101,7 @@ export function createAccountSessions ({ accounts, policy, idleMs = 30 * 60000, 
     revokeAccount (accountId) {
       for (const [id, entry] of sessions) if (entry.principal.id === accountId) revoke(id)
     },
-    // On a committed policy change, close all sessions before accepting
-    // further operations. Conservative now; selective revocation later.
+    // Global security settings or member-mode changes still revoke all sessions.
     revokeAll () { for (const id of sessions.keys()) revoke(id) }
   })
 }

@@ -46,10 +46,28 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     return row
   }
   async function current (entry, touch) {
-    if (entry.closed || handles.get(entry.id) !== entry || policy.read().revision !== entry.revision || !sessions.owns(entry.sessionId, entry.origin, entry.id, false)) return false
-    if (!await currentBookmark(entry.bookmarkId, entry.resourceId)) return false
-    if (!await sessions.authorizeHandle(entry.sessionId, entry.origin, entry.id, entry.terminalEnabled ? 'terminal:input' : 'sftp:list', touch)) return false
-    return !entry.closed && handles.get(entry.id) === entry && policy.read().revision === entry.revision
+    const owned = () => !entry.closed && handles.get(entry.id) === entry &&
+      sessions.owns(entry.sessionId, entry.origin, entry.id, false)
+    // A global revision is only a consistency fence for this check, not a
+    // lifetime binding. Re-evaluate the actual resource and capabilities.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!owned()) return false
+      const revision = policy.read().revision
+      const fileAction = entry.fileAction
+      const required = ['resource:view', 'resource:connect']
+      if (entry.terminalEnabled) required.push('terminal:input')
+      if (entry.sftpEnabled) required.push('sftp:list')
+      if (fileAction && !required.includes(fileAction)) required.push(fileAction)
+      let allowed = !!await currentBookmark(entry.bookmarkId, entry.resourceId)
+      for (const action of required) {
+        if (!allowed) break
+        allowed = await sessions.allowed(entry.sessionId, entry.origin, action, entry.resourceId, touch)
+      }
+      if (!owned()) return false
+      if (policy.read().revision !== revision || entry.fileAction !== fileAction) continue
+      return allowed
+    }
+    return false
   }
   function close (entry, graceful = false) {
     if (entry.closed) return
@@ -84,7 +102,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     if (!terminalEnabled && !sftpEnabled) throw new Error('SSH connection denied')
     if (handles.size >= maxConnections || policy.read().revision !== revision) throw new Error('SSH connection denied')
     const id = randomUUID()
-    const entry = { id, sessionId, origin, bookmarkId, resourceId, revision, onClose, closed: false, terminalEnabled, sftpEnabled }
+    const entry = { id, sessionId, origin, bookmarkId, resourceId, onClose, closed: false, terminalEnabled, sftpEnabled }
     handles.set(id, entry)
     try {
       if (!await sessions.attach(sessionId, origin, resourceId, id, () => close(entry))) throw new Error('SSH connection denied')
@@ -136,10 +154,14 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
       })
       clearTimeout(entry.openTimer)
       if (!await checked(entry)) {
-        if (!entry.graceful || policy.read().revision !== revision ||
+        const drainRevision = policy.read().revision
+        if (!entry.graceful ||
+          !await sessions.allowed(sessionId, origin, 'resource:view', resourceId, false) ||
           !await sessions.allowed(sessionId, origin, 'resource:connect', resourceId, false) ||
           !await sessions.allowed(sessionId, origin, 'terminal:input', resourceId, false) ||
-          !await currentBookmark(bookmarkId, resourceId) || policy.read().revision !== revision) throw new Error('SSH authorization changed')
+          !await currentBookmark(bookmarkId, resourceId) ||
+          !sessions.principal(sessionId, origin, false) ||
+          policy.read().revision !== drainRevision) throw new Error('SSH authorization changed')
       }
       return id
     } catch {
@@ -158,6 +180,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
       !await sessions.authorizeHandle(sessionId, origin, id, action)) throw new Error('SFTP permission denied')
     if (entry.closed || entry.fileBusy) throw new Error('SFTP unavailable')
     entry.fileBusy = true
+    entry.fileAction = action
     let sftp
     let timer
     const call = (fn, ...args) => new Promise((resolve, reject) => fn(...args, (err, result) => err ? reject(err) : resolve(result)))
@@ -174,6 +197,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
           if (action === 'sftp:download') {
             const attrs = await call(sftp.stat.bind(sftp), path)
             if (!attrs.isFile() || attrs.size > 1024 * 1024) throw new Error('File too large or not a regular file')
+            if (!await checked(entry)) throw new Error('SFTP permission changed')
             const chunks = []
             let total = 0
             const stream = sftp.createReadStream(path)
@@ -204,6 +228,7 @@ export function createRestrictedSsh ({ dbAction, grantKey, sessions, policy, kno
     } finally {
       clearTimeout(timer)
       entry.fileBusy = false
+      entry.fileAction = null
       try { sftp?.end() } catch { /* cleanup */ }
     }
   }

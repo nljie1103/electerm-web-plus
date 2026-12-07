@@ -162,7 +162,7 @@ test('member application uses independent login, real ACLs, scoped cookies, TOTP
   assert.equal((await b('/terminal/poll', { id: replacementHandle })).status, 404)
   assert.equal((await grant(2, alice.id, first.resourceId, 'none')).status, 200)
   assert.equal((await a('/terminal/poll', { id: replacementHandle })).status, 404)
-  assert.equal((await a('/status')).status, 401)
+  assert.equal((await a('/status')).status, 200)
   assert.ok(closed > 0)
   // Enroll an independent user TOTP. The administrator's factor is never used.
   const enrollment = await (await admin('/api/plus/member-factors/' + alice.id, 'POST', { action: 'start' })).json()

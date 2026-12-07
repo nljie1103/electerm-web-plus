@@ -305,11 +305,11 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     const entry = terminals.get(body?.id)
     return entry?.sid === sid ? entry : null
   }
-  app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin, principal, policy }) => {
+  app.post(path + '/terminal/open', authorized(async (req, res, { runtime, sid, origin, principal }) => {
     if (!(exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows']) || (exact(req.body, ['bookmarkId', 'resourceId', 'cols', 'rows', 'mode']) && ['auto', 'ssh', 'sftp'].includes(req.body.mode)))) return res.sendStatus(400)
     if (terminals.size >= maxConnections || [...terminals.values()].filter(t => t.sid === sid || t.owner === principal.id).length >= maxPerAccount) return res.set('Retry-After', '2').sendStatus(429)
     const id = token()
-    const entry = { sid, owner: principal.id, bookmarkId: req.body.bookmarkId, resourceId: req.body.resourceId, revision: policy.read().revision, buffer: [], bytes: 0, runtimeId: null, closed: false }
+    const entry = { sid, owner: principal.id, bookmarkId: req.body.bookmarkId, resourceId: req.body.resourceId, buffer: [], bytes: 0, runtimeId: null, closed: false }
     terminals.set(id, entry)
     const close = (graceful = false) => {
       clearTimeout(entry.leaseTimer)
@@ -361,12 +361,13 @@ export function mountMemberRuntime (app, auth, directory, accountStore, dbAction
     if (!entry) return res.sendStatus(404)
     const active = !entry.closed && await runtime.active(sid, origin, entry.runtimeId)
     if (!active) {
-      if (!entry.draining || policy.read().revision !== entry.revision ||
+      const revision = policy.read().revision
+      if (!entry.draining ||
         !await sessions.allowed(sid, origin, 'resource:view', entry.resourceId, false) ||
         !await sessions.allowed(sid, origin, 'terminal:input', entry.resourceId, false) ||
         !await sessions.allowed(sid, origin, 'resource:connect', entry.resourceId, false) ||
         !(await catalog()).bookmarks.some(row => row.id === entry.bookmarkId && row.resourceId === entry.resourceId) ||
-        policy.read().revision !== entry.revision || !sessions.principal(sid, origin, false) ||
+        policy.read().revision !== revision || !sessions.principal(sid, origin, false) ||
         terminals.get(req.body.id) !== entry) {
         clearTimeout(entry.drainTimer)
         terminals.delete(req.body.id)

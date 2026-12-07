@@ -13,8 +13,8 @@
     "compile": "node build/bin/build",
     "vite-build": "cross-env NODE_ENV=production vite build --config ./build/vite/conf.js",
     "install": "node build/bin/install",
-    "lint": "./node_modules/.bin/standard --verbose",
-    "fix": "./node_modules/.bin/standard --fix",
+    "lint": "eslint .",
+    "fix": "eslint . --fix",
     "lock": "npm i --package-lock-only",
     "r": "./build/bin/release",
     "test": "npm run test1 && npm run test2",
@@ -69,21 +69,20 @@
     "cross-env": "7.0.3",
     "electerm-icons": "1.1.1",
     "escape-string-regexp": "^5.0.0",
+    "eslint": "10.16.0",
     "express-http-proxy": "^2.1.2",
     "filesize": "10.1.6",
     "filesize-parser": "1.5.1",
     "ironrdp-wasm": "^1.3.0",
     "lodash-es": "^4.18.1",
     "manate": "^2.0.3",
+    "neostandard": "0.14.2",
     "react": "^19.2.6",
     "react-diff-viewer-continued": "^4.4.0",
     "react-dom": "^19.2.6",
     "react-markdown": "9.0.1",
     "remark-gfm": "^4.0.1",
-    "replace-in-file": "6.3.5",
-    "shelljs": "0.8.5",
     "spice-client": "^1.2.0",
-    "standard": "^17.1.2",
     "stylus": "^0.64.0",
     "three": "^0.186.1",
     "vite": "^8.3.5"
@@ -184,24 +183,6 @@
     "README.md",
     "LICENSE"
   ],
-  "standard": {
-    "globals": [
-      "log",
-      "MouseEvent",
-      "WebSocket",
-      "FileReader",
-      "CustomEvent",
-      "ResizeObserver",
-      "onmessage",
-      "self"
-    ],
-    "ignore": [
-      "/public/",
-      "src/client/entry-web/rle.js",
-      "src/client/statics/plus-tianai/**"
-    ],
-    "sourceType": "module"
-  },
   "allowScripts": {
     "@serialport/bindings-cpp@13.0.0": true,
     "node-pty@1.2.0-beta.15": true

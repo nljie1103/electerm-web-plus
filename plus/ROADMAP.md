@@ -593,3 +593,10 @@ Move them into .github/workflows with authorized credentials before claiming CI 
   full production certification: additional archive compatibility and
   full encrypted backup/restore testing remain incomplete, as do long
   soak, ARM64, live commercial MFA, native feature parity and HA.
+
+## v6.0.6-plus.67 — Selective connection revocation and dependency maintenance
+
+- Revalidate live SSH/SFTP handles against current grants instead of invalidating every handle on a global policy revision. Revoke only affected handles; account disable, password changes and global security changes retain their session revocation behavior.
+- Verify resource identity and active capabilities, including in-flight file operations. Fail closed if authorization cannot be established consistently.
+- Replace obsolete build utilities with Node.js filesystem/process APIs; use ESLint and neostandard. Full and production npm audits report zero findings at validation time.
+- Real Chromium and loopback SSH tests cover unrelated-account and same-account resource changes, actual revocation, and continued authenticated access; SFTP tests cover revoked upload/list access.

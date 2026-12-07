@@ -102,7 +102,7 @@ test('account sessions enforce origin, exact handle ownership, per-resource gran
   await policy.replace(1, { memberships: [], grants: [] })
   assert.equal(await sessions.authorizeHandle(sa, origin, 'handle-a', 'terminal:input'), false)
   assert.equal(closed, 1)
-  assert.equal(sessions.principal(sa, origin), null)
+  assert.equal(sessions.principal(sa, origin).id, a.id)
   accounts.setActive(b.id, b.version, false)
   assert.equal(sessions.principal(sb, origin), null)
   assert.throws(() => sessions.issue(b, origin))

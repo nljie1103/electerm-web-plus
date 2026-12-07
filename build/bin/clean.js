@@ -1,7 +1,3 @@
-import pkg from 'shelljs'
+import { rmSync } from 'node:fs'
 
-const { rm } = pkg
-
-rm('-rf', [
-  'dist'
-])
+rmSync('dist', { recursive: true, force: true })

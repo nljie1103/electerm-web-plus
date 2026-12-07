@@ -1,14 +1,8 @@
-import pkg from 'shelljs'
+import { rmSync, cpSync } from 'node:fs'
 import { integrateNativeSettings } from './plus-native-settings.js'
 
-const { echo, rm, cp } = pkg
-
-echo('install required modules')
-
-rm('-rf', 'src/client/electerm-react')
-if (!cp('-r', 'node_modules/@electerm/electerm-react/client', 'src/client/electerm-react').code) {
-  integrateNativeSettings('src/client/electerm-react')
-} else {
-  throw new Error('Failed to copy upstream UI')
-}
-echo('done install required modules')
+console.log('install required modules')
+rmSync('src/client/electerm-react', { recursive: true, force: true })
+cpSync('node_modules/@electerm/electerm-react/client', 'src/client/electerm-react', { recursive: true })
+integrateNativeSettings('src/client/electerm-react')
+console.log('done install required modules')

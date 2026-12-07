@@ -1,7 +1,7 @@
 services:
   electerm:
     build: .
-    image: electerm-web-plus:6.0.6-plus.66
+    image: electerm-web-plus:6.0.6-plus.67
     restart: unless-stopped
     init: true
     environment:
