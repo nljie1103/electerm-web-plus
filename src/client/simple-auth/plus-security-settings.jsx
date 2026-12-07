@@ -1,14 +1,18 @@
 import { turnstileErrorText } from './turnstile-errors.js'
 import { useState, useRef, useEffect } from 'react'
-import { Alert, Button, Checkbox, Collapse, Input, QRCode, Radio, Select, Space, Tag, Switch } from 'antd'
+import { Alert, Button, Checkbox, Collapse, Input, QRCode, Radio, Select, Space, Tag, Switch, Modal } from 'antd'
 import { Secret, TOTP } from 'otpauth'
 import './plus-security-settings.styl'
+import './plus-security-console.styl'
+import { Glyph, sections, Overview } from './plus-security-console.jsx'
 import CaptchaGroup, { captchaComplete, captchaPayload } from './captcha-group.jsx'
 
 import { providers, providerFields, emailFields, requiresTotpConfirmation, validTotpProof, providerProgress } from './security-form-fields.js'
 
 export default function SecuritySettings () {
   const [data, setData] = useState(null)
+  const [activeSection, setActiveSection] = useState('overview')
+  const [modal, modalContext] = Modal.useModal()
   const [emailEnrollment, setEmailEnrollment] = useState(null)
   const [emailProof, setEmailProof] = useState('')
   const [chooseMfa, setChooseMfa] = useState(false)
@@ -55,6 +59,13 @@ export default function SecuritySettings () {
   }
   const zh = /^zh/i.test(String(window.store?.config?.language || navigator.language))
   const t = (en, cn) => zh ? cn : en
+  const confirmAction = (title, danger = false) => modal.confirm({ title, centered: true, maskClosable: false, okText: t('Confirm', '确认'), cancelText: t('Cancel', '取消'), okButtonProps: { danger } })
+  const navigate = id => {
+    if (busy || id === activeSection) return
+    if (activeSection === 'captcha') clearCaptchaTest()
+    setRevealed(null)
+    setActiveSection(id)
+  }
   const url = window.et.url('/api/plus/security-settings')
   const request = (path, method = 'GET', body) => window.fetch(path, {
     method,
@@ -176,8 +187,8 @@ export default function SecuritySettings () {
           {edited && <Button type='link' size='small' disabled={busy} onClick={() => resetField(key)}>{t('Undo', '撤销修改')}</Button>}
           {secret && stored && source !== 'environment' && !edited && (
             <Button
-              type='link' size='small' danger disabled={busy} onClick={() => {
-                if (window.confirm(t('Clear this saved secret on save?', '保存时清除此密钥？启用的服务可能无法使用。'))) update(key, '')
+              type='link' size='small' danger disabled={busy} onClick={async () => {
+                if (await confirmAction(t('Clear this saved secret on save?', '保存时清除此密钥？启用的服务可能无法使用。'), true)) update(key, '')
               }}
             >{t('Clear', '清除密钥')}
             </Button>
@@ -427,7 +438,7 @@ export default function SecuritySettings () {
     setTestMessage({ type: 'error', text: diagnostic || errors[code] || t('CAPTCHA SDK failed or challenge expired. Retry the test.', '验证码 SDK 加载失败或挑战过期，请重新测试。') })
   }
   const testMail = () => run(async () => {
-    if (!window.confirm(t('Send a test message to the saved recipient?', '向已保存的收件地址发送测试邮件？'))) return
+    if (!await confirmAction(t('Send a test message to the saved recipient?', '向已保存的收件地址发送测试邮件？'))) return
     const response = await request(url + '/smtp-test', 'POST', { revision: data.revision })
     if (!response.ok) {
       setMessage({ type: 'error', text: t('SMTP test failed. Check settings, revision and send rate.', 'SMTP 测试失败，请检查配置、版本及发送频率。') })
@@ -439,7 +450,7 @@ export default function SecuritySettings () {
       : { type: 'success', text: t('SMTP accepted the message. Confirm delivery in your inbox.', 'SMTP 已接受邮件，请确认实际收到。') })
   })
   const generateRecovery = () => run(async () => {
-    if (!window.confirm(t('Replace all recovery codes? Existing codes stop working.', '生成新恢复码？现有恢复码将立即失效。'))) return
+    if (!await confirmAction(t('Replace all recovery codes? Existing codes stop working.', '生成新恢复码？现有恢复码将立即失效。'), true)) return
     setRecoveryCodes([])
     const response = await request(url + '/recovery-codes', 'POST', { revision: data.revision })
     if (!response.ok) {
@@ -450,7 +461,8 @@ export default function SecuritySettings () {
     await load()
   })
   return (
-    <div className='setting-tabs-login-security'>
+    <div className='setting-tabs-login-security plus-security-console'>
+      {modalContext}
       <div className='setting-row plus-security-native-content'>
         <div className='plus-security-page'>
           <div className='plus-security-header'>
@@ -460,14 +472,18 @@ export default function SecuritySettings () {
             </div>
             <Space wrap>
               {data && <Tag color={data.restartRequired ? 'orange' : 'green'}>{data.restartRequired ? t('Restart required', '等待重启') : t('Settings active', '配置已生效')}</Tag>}
-              <Button disabled={busy} onClick={() => { clearDraft(); run(load) }}>{t('Reload', '刷新')}</Button>
+              <Button disabled={busy} onClick={async () => { if (dirty && !await confirmAction(t('Discard unsaved changes and reload?', '放弃未保存的修改并刷新？'), true)) return; clearDraft(); run(load) }}>{t('Reload', '刷新')}</Button>
             </Space>
           </div>
           <Alert type='warning' showIcon message={t('Changes apply to the next login immediately.', '保存后立即生效，下次登录采用新验证策略。')} description={t('A valid administrator session is sufficient for settings and tests. New email and authenticator bindings still require proof. Keep host recovery access.', '有效管理员会话内可直接保存及测试，无须重复登录验证。首次绑定或更换邮箱和身份验证器仍须验证。请保留主机恢复权限。')} />
+          <nav className='plus-console-nav' aria-label={t('Security settings navigation', '安全设置导航')}>
+            {sections.map(([id,en,cn]) => <button key={id} type='button' aria-current={activeSection === id ? 'page' : undefined} disabled={busy} className={activeSection === id ? 'active' : ''} onClick={() => navigate(id)}><Glyph name={id}/>{t(en,cn)}</button>)}
+          </nav>
           {busy && !data && <div role='status'>{t('Loading security settings…', '正在加载安全设置…')}</div>}
           {data && (
             <>
-              <section className='plus-security-section'>
+              {activeSection === 'overview' && <Overview data={data} t={t} navigate={navigate}/>}
+              <section className='plus-security-section' hidden={activeSection !== 'network'}>
                 <div className='plus-security-heading'>
                   <h3>{t('Login IP whitelist', '登录 IP 白名单')}</h3>
                   <Switch aria-label={t('Enable IP whitelist', '启用 IP 白名单')} checked={whitelistEnabled} disabled={busy || (!ipSourceReady && !whitelistEnabled)} onChange={v => update('ENABLE_IP_WHITELIST', v ? '1' : '0')} />
@@ -485,7 +501,7 @@ export default function SecuritySettings () {
                   <div className='plus-security-muted'>{t('Separate IPv4, IPv6 and CIDR entries with commas. Prefer individual addresses. Whole-internet ranges are not allowed.', '支持 IPv4、IPv6 和 CIDR；多个地址用逗号分隔。建议仅添加固定单个 IP，不支持全网范围。')}</div>
                 </div>
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'network'}>
                 <div className='plus-security-heading'><h3>{t('Login failure protection', '登录失败防护')}</h3></div>
                 <p className='plus-security-muted'>{t('Shared by administrators and members. Counts actual failed login submissions, including password or MFA errors. Existing sessions are unaffected. Unverified proxy addresses share a peer bucket.', '管理员与普通用户共用，统计实际失败的登录提交（密码、验证码或二次验证错误）；不影响现有会话。无法确认真实 IP 时按连接来源合并统计。')}</p>
                 {[
@@ -501,7 +517,7 @@ export default function SecuritySettings () {
                 ))}
                 <Alert type='warning' showIcon message={t('Global pause can also block legitimate new logins. Keep host recovery access.', '全局暂停也会阻止正常用户的新登录，请保留主机恢复权限。')} />
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'captcha'}>
                 <div className='plus-security-heading'><h3>{t('Human verification', '人机验证码')}</h3><Tag>{selectedProviders.length ? t(selectedProviders.length + ' selected', '已选择 ' + selectedProviders.length + ' 种') : t('Off', '未启用')}</Tag></div>
                 <p className='plus-security-muted'>{t('All selected providers must pass. No selection disables CAPTCHA.', '支持多选，所选平台必须全部通过；不选择则关闭验证码。')}</p>
                 <Select
@@ -580,7 +596,7 @@ export default function SecuritySettings () {
                   </div>
                 )}
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'mfa'}>
                 <div className='plus-security-heading'><h3>{t('Two-factor authentication', '二次身份验证')}</h3><Switch
                   aria-label={t('Enable two-factor authentication', '启用二次验证')} checked={mfaEnabled} disabled={busy} onChange={v => {
                     setChooseMfa(v)
@@ -619,7 +635,7 @@ export default function SecuritySettings () {
                   </>
                 )}
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'mfa'}>
                 <div className='plus-security-heading'><h3>{t('Email configuration', '邮箱与 SMTP 配置')}</h3><Tag>{policy.ENABLE_EMAIL_2FA === '1' ? t('Enabled', '已选择启用') : t('Off', '未启用')}</Tag></div>
                 <p className='plus-security-muted'>{t('Use STARTTLS on port 587 or TLS on port 465.', '使用 587 端口的 STARTTLS 或 465 端口的 TLS，收件邮箱为管理员固定地址。')}</p>
                 <div className='plus-security-grid'>{emailFields.map(renderField)}</div>
@@ -638,13 +654,13 @@ export default function SecuritySettings () {
                 )}
                 <Button disabled={busy || dirty} onClick={testMail}>{t('Send SMTP test email', '发送 SMTP 测试邮件')}</Button>
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'mfa'}>
                 <div className='plus-security-heading'><h3>{t('Authenticator enrollment', '身份验证器绑定')}</h3><Tag>{data.configuredSecrets.TOTP_SECRET || data.policy.ENABLE_TOTP === '1' ? t('Existing configuration', '已有配置') : t('Not enrolled', '未绑定')}</Tag></div>
                 <p className='plus-security-muted'>{t('Generate a new secret, scan with an authenticator app, enter the current code, then confirm and save.', '生成密钥后使用身份验证器扫码，再输入当前六位动态验证码，确认并保存。')}</p>
                 <Space wrap>
                   <Button
-                    disabled={busy} onClick={() => {
-                      if (data.policy.ENABLE_TOTP === '1' && !window.confirm(t('Replace the existing authenticator? Keep it until the new binding is verified.', '更换已有身份验证器？请在新绑定验证成功之前保留原绑定。'))) return
+                    disabled={busy} onClick={async () => {
+                      if (data.policy.ENABLE_TOTP === '1' && !await confirmAction(t('Replace the existing authenticator? Keep it until the new binding is verified.', '更换已有身份验证器？请在新绑定验证成功之前保留原绑定。'))) return
                       setTotpProof('')
                       setShowManualSecret(false)
                       setPatch(previous => ({ ...previous, ENABLE_TOTP: '1', TOTP_SECRET: new Secret({ size: 20 }).base32 }))
@@ -680,13 +696,13 @@ export default function SecuritySettings () {
                   </div>
                 )}
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'mfa'}>
                 <div className='plus-security-heading'><h3>{t('Recovery codes', '一次性恢复码')}</h3><Tag>{data.recoveryCount} {t('unused', '个未使用')}</Tag></div>
                 <p className='plus-security-muted'>{t('Available after TOTP is active. Replacing codes invalidates the old ones.', '身份验证器绑定生效后可生成，替换会使旧恢复码失效。')}</p>
                 <Button disabled={busy || data.restartRequired || data.policy.ENABLE_TOTP !== '1' || dirty} onClick={generateRecovery}>{t('Generate / replace recovery codes', '生成 / 替换恢复码')}</Button>
                 {recoveryCodes.length > 0 && <Alert type='warning' message={t('Copy these codes now; shown once and each works once.', '请立即保存恢复码，仅展示一次，每个仅可使用一次。')} description={<pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{recoveryCodes.join(String.fromCharCode(10))}</pre>} />}
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'deployment'}>
                 <div className='plus-security-heading'><h3>{t('Member connection limits', '成员连接容量')}</h3></div>
                 <p className='plus-security-muted'>{t('Limits apply to new member connections. Saving security settings may revoke existing member sessions. Changes do not alter resource permissions.', '容量限制适用于新成员连接；保存安全设置可能撤销现有成员会话，不改变资源授权。')}</p>
                 <div className='plus-security-grid'>
@@ -700,17 +716,17 @@ export default function SecuritySettings () {
                 </div>
                 {!limitsValid && <Alert type='error' message={t('Enter valid connection limits.', '请输入有效的连接容量限制。')} />}
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'deployment'}>
                 <div className='plus-security-heading'><h3>{t('Deployment and environment', '部署与环境变量')}</h3><Tag>{t('Host only', '主机管理')}</Tag></div>
                 <p className='plus-security-muted'>{t('Login policies, provider credentials, mail, TOTP and member limits are editable above. The settings below define startup, network trust or private storage; change them on the host and restart. Secrets and private paths are not displayed.', '登录策略、验证码密钥、邮箱、TOTP 和成员容量均可在上方修改。以下参数涉及启动、网络信任或私有存储，请在主机修改后重启。密钥和私有路径不显示。')}</p>
                 <Collapse ghost items={[{ key: 'deployment', label: t('View startup parameters', '查看启动参数'), children: <div className='plus-security-grid'>{Object.entries(data.deployment || {}).map(([key, item]) => <div className='plus-security-field' key={key}><label>{key}</label><Input readOnly aria-label={key} value={Object.hasOwn(item, 'value') ? item.value || t('Unset', '未设置') : item.configured ? t('Configured (hidden)', '已配置（隐藏）') : t('Unset', '未设置')} /></div>)}</div> }]} />
               </section>
-              <section className='plus-security-section'>
+              <section className='plus-security-section' hidden={activeSection !== 'audit'}>
                 <div className='plus-security-heading'><h3>{t('Security audit and recovery', '安全审计与配置恢复')}</h3></div>
                 <p className='plus-security-muted'>{t('Saved revision', '已保存版本')}: {data.revision} · {t('Running revision', '运行版本')}: {data.runningRevision}</p>
                 <Space wrap>
                   <Button disabled={busy} onClick={showAudit}>{t('Recent security audit', '近期安全审计')}</Button>
-                  <Button danger disabled={busy || !data.hasPrevious} onClick={() => { if (window.confirm(t('Restore previous saved settings?', '恢复上一版已保存配置？'))) write(true) }}>{t('Restore previous', '恢复上一版')}</Button>
+                  <Button danger disabled={busy || !data.hasPrevious} onClick={async () => { if (await confirmAction(t('Restore previous saved settings?', '恢复上一版已保存配置？'), true)) write(true) }}>{t('Restore previous', '恢复上一版')}</Button>
                 </Space>
                 {auditEntries && <div className='plus-security-audit'>{auditEntries.length ? auditEntries.map(entry => <div key={entry.seq}>{new Date(entry.at).toLocaleString()} · {entry.event} · #{entry.revision}</div>) : t('No audit entries', '暂无审计记录')}</div>}
               </section>
@@ -719,9 +735,9 @@ export default function SecuritySettings () {
           <div className='plus-security-footer'>
             {message && <Alert type={message.type} showIcon message={message.text} />}
             <div className='plus-security-footer-row'>
-              <span className='plus-security-muted'>{dirty ? t('Unsaved changes', '有未保存的修改') : t('No unsaved changes', '暂无未保存修改')}</span>
+              <span className='plus-security-muted'>{dirty ? t('Unsaved changes · ' + Object.keys(patch).length, '有未保存的修改 · ' + Object.keys(patch).length) : t('No unsaved changes', '暂无未保存修改')}</span>
               <Space wrap>
-                <Button disabled={busy || !dirty} onClick={clearDraft}>{t('Discard changes', '放弃修改')}</Button>
+                <Button disabled={busy || !dirty} onClick={async () => { if (await confirmAction(t('Discard unsaved changes?', '放弃未保存的修改？'), true)) clearDraft() }}>{t('Discard changes', '放弃修改')}</Button>
                 <Button type='primary' disabled={!canSave} onClick={() => write(false)}>{t('Save settings', '保存设置')}</Button>
               </Space>
             </div>

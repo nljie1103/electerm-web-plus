@@ -28,7 +28,7 @@ Keep the upstream terminal and file-management experience while choosing additio
 | ⚙️ **Security settings** | With security storage enabled, manage verification policy, test settings and restore the previous revision |
 | 🧾 **Sessions and auditing** | Server-side cookie sessions, idle and absolute expiry, authenticated administration, and security auditing |
 
-> **Development preview (v6.3.6-plus.72):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Official commercial SDKs remain the default; isolated management tests are experimental and optional, with no additional container required by default. Live provider verification, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
+> **Development preview (v6.3.6-plus.73):** Single-user mode is the default; optional multi-user accounts and bookmark permissions are available. Members can use the /member compatibility workspace or /member/native upstream renderer preview. Native SFTP, AI, advanced bookmark settings and native bookmark creation/deletion are not fully integrated. Official commercial SDKs remain the default; isolated management tests are experimental and optional, with no additional container required by default. Live provider verification, cross-architecture deployments and complete acceptance remain pending. This is not an official Electerm distribution. Development prereleases are available; no stable Plus Release is available; source-based Docker deployment is documented in [Production deployment](plus/PRODUCTION.md).
 
 ---
 
@@ -54,7 +54,7 @@ Installation, focused tests and the production frontend build have been verified
 On Linux with Git, Docker Engine, Compose 2.24+ and OpenSSL:
 
 ```bash
-git clone --depth 1 --branch v6.3.6-plus.72 https://github.com/nljie1103/electerm-web-plus.git && cd electerm-web-plus && bash plus/install.sh
+git clone --depth 1 --branch v6.3.6-plus.73 https://github.com/nljie1103/electerm-web-plus.git && cd electerm-web-plus && bash plus/install.sh
 ```
 
 Builds from the pinned release, generates a strong administrator password in a private .env file, starts one application container and waits for health. Access host loopback at 127.0.0.1:5577 locally or over SSH forwarding. For public HTTPS, configure a reverse proxy and PUBLIC_ORIGIN; see [production deployment](plus/PRODUCTION.md). Existing .env is preserved; cold-backup the full volume before upgrading. The first build requires network access and build resources.
@@ -150,3 +150,5 @@ Thanks to Electerm and the open-source contributors. Report issues in [this repo
 Optional IP bans and global login pauses are disabled by default; existing backoff remains active. Defaults are 10 failed logins per source within 300 seconds (900-second ban) and 50 failures across sources within 60 seconds (60-second pause). Administrators and members share actual failed-login counters. Independent CAPTCHA retries retain separate limits. Triggering a ban does not proactively disconnect established sessions. Counters are process-local and reset on restart. Global pauses can deny access to legitimate users; retain host recovery access.
 
 Based on upstream 6.3.6, with the native Plus login security and user management retained. An external administrator login extension cannot be combined with built-in Plus CAPTCHA, MFA or IP allowlisting: conflicts are rejected rather than silently weakening authentication. Member login continues to use the Plus policy. See [development history](plus/ROADMAP.md) and the [upstream documentation](https://docs.electerm.org/).
+
+The native Login Security console now provides six navigation categories, a saved-policy overview, unified confirmation dialogs, and shared unsaved drafts across categories.

@@ -1,7 +1,7 @@
 services:
   electerm:
     build: .
-    image: electerm-web-plus:6.3.6-plus.72
+    image: electerm-web-plus:6.3.6-plus.73
     restart: unless-stopped
     init: true
     env_file:
@@ -32,7 +32,7 @@ services:
     stop_grace_period: 15s
   captcha-test-renderer:
     profiles: [captcha-test]
-    image: electerm-web-plus:6.3.6-plus.72
+    image: electerm-web-plus:6.3.6-plus.73
     command: ["node", "plus/captcha/test-host.js"]
     restart: unless-stopped
     init: true

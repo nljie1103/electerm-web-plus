@@ -633,3 +633,7 @@ Baseline: Plus b3769adafa084272c0067f16ee6f98cf7de6ea9b and upstream 0ea304076f4
 - AUD-71-03: atomically persist the administrator TOTP accepted time step per keyed authenticator identity in SQLite; administrator TOTP requires persistent security storage.
 - Add editable member capacity limits, a redacted host-only deployment overview, documented environment variables, and a one-command source-based Compose installer. Default deployment remains one application container.
 - Local verification: 314/314 unit tests, npm audit zero reported vulnerabilities, production frontend build, root and subpath Chromium SSH regression and ten security browser scenarios passed. Compose configuration and installer syntax passed. Clean .72 Docker deployment, full real commercial CAPTCHA, actual SMTP/MFA end-to-end and remaining production acceptance are not certified.
+
+## v6.3.6-plus.73 — Native security console
+
+Port the independent extension's security overview, six navigation categories, scoped cards, unified confirmation dialogs and cross-category draft retention into the existing native settings drawer. Keep host theme, native entry, member management, existing authorization and optional experimental CAPTCHA mode. Local verification: 314/314 unit tests, production build and ten security-browser scenarios passed. Real commercial accounts and clean production deployment remain outside this verification scope.

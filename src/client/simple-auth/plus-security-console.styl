@@ -1,0 +1,108 @@
+// Scoped to the native security drawer; use Electerm theme variables.
+.plus-security-console
+  .plus-console-nav
+    display flex
+    flex-wrap wrap
+    gap 6px
+    margin 18px 0
+    border-bottom 1px solid var(--main-light)
+    padding-bottom 10px
+    button
+      display inline-flex
+      align-items center
+      gap 6px
+      padding 9px 12px
+      border 1px solid transparent
+      border-radius 8px
+      background transparent
+      color var(--text)
+      cursor pointer
+      font-size 13px
+      &.active
+        border-color var(--main-light)
+        background var(--main-light)
+        color var(--text)
+        font-weight 650
+      &:focus-visible
+        outline 2px solid var(--primary)
+      &:disabled
+        opacity .6
+  .plus-security-section
+    border 1px solid var(--main-light)
+    border-radius 12px
+    padding 18px
+    margin-bottom 12px
+    &[hidden]
+      display none !important
+  .console-summary-label
+    font-size 11px
+    letter-spacing 1px
+    color var(--text-dark)
+    margin-bottom 10px
+  .console-metrics
+    display grid
+    grid-template-columns repeat(4, minmax(0, 1fr))
+    gap 10px
+    margin-bottom 16px
+  .console-metric
+    border 1px solid var(--main-light)
+    border-radius 10px
+    background var(--main)
+    color var(--text)
+    text-align left
+    padding 12px
+    display flex
+    flex-direction column
+    align-items flex-start
+    gap 5px
+    cursor pointer
+    min-width 0
+    &:hover
+      background var(--main-light)
+    strong
+      font-size 26px
+    .metric-icon
+      padding 6px
+      border-radius 7px
+      background var(--main-light)
+      display flex
+    .metric-label,.metric-detail
+      font-size 11px
+      overflow-wrap anywhere
+    .metric-detail
+      color var(--text-dark)
+    .metric-action
+      margin-top auto
+      padding-top 8px
+      display flex
+      gap 5px
+      align-items center
+      font-size 11px
+  .console-policy-row
+    display flex
+    align-items center
+    justify-content space-between
+    gap 8px
+    border-bottom 1px solid var(--main-light)
+    padding-bottom 10px
+    &:last-child
+      border-bottom 0
+      padding-bottom 0
+  .console-status
+    color var(--text-dark)
+    font-size 12px
+    &.on
+      color #29976b
+  .plus-security-footer
+    border-radius 10px 10px 0 0
+    padding 12px
+@media (max-width: 1000px)
+  .plus-security-console .console-metrics
+    grid-template-columns repeat(2,minmax(0,1fr))
+@media (max-width: 480px)
+  .plus-security-console
+    .plus-console-nav button
+      font-size 12px
+      padding 6px
+    .plus-security-section
+      padding 12px
